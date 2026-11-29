@@ -5,9 +5,12 @@ This is a production, multi-tenant CRM, not a new application. Preserve existing
 ## Start here
 
 1. Inspect the requested branch, current HEAD and working tree (or immutable remote tree if using a connector). Preserve unrelated changes. Use a focused branch in the fork and compare with upstream before development.
-2. Read [ENGINEERING.md](ENGINEERING.md) before planning, implementation, debugging or review; use the risk-appropriate workflow and verification gates.
-3. For UI work read [DESIGN.md](DESIGN.md) (organization reference), [frontend/DESIGN.md](frontend/DESIGN.md) (CRM brand guidance), and [frontend/src/index.css](frontend/src/index.css) (implemented tokens). Apply the design precedence in ENGINEERING.md; preserve existing shell and behavior unless explicitly authorized.
-4. Trace actual routes, data, permissions, components and tests before proposing changes. Consult [README.md](README.md), [RUN.md](RUN.md) and relevant workflow documents, but resolve stale claims against current code and tests. Record unresolved policy inconsistencies instead of changing behavior implicitly.
+2. Read [STATE.md](STATE.md) for the active milestone, pending work and handoff. Verify the recorded baseline and evidence against Git; the ledger is not authorization to implement. If resuming a ticket, read its full record and required specifications before changing files.
+3. Read [ENGINEERING.md](ENGINEERING.md) before planning, implementation, debugging or review; use the risk-appropriate workflow and verification gates.
+4. For UI work read [DESIGN.md](DESIGN.md) (organization reference), [frontend/DESIGN.md](frontend/DESIGN.md) (CRM brand guidance), and [frontend/src/index.css](frontend/src/index.css) (implemented tokens). Apply the design precedence in ENGINEERING.md; preserve existing shell and behavior unless explicitly authorized.
+5. Trace actual routes, data, permissions, components and tests before proposing changes. Consult [README.md](README.md), [RUN.md](RUN.md) and relevant workflow documents, but resolve stale claims against current code and tests. Record unresolved policy inconsistencies instead of changing behavior implicitly.
+
+6. For substantial or multi-session work, follow the [ticket workflow](docs/tickets/README.md). Read [PRODUCT.md](PRODUCT.md) for product context during discovery or UI work. Do not begin an unapproved or blocked ticket.
 
 ## Project map
 
@@ -29,6 +32,8 @@ The vendored library is a reference toolbox, not application dependencies. Use [
 | React changes | 06-frontend/react-best-practices | 06-frontend/composition-patterns |
 | API changes | 07-backend/api-design-principles | 07-backend/nodejs-backend-patterns |
 | Multi-step implementation | 09-engineering/writing-plans | 09-engineering/executing-plans |
+| Ticket breakdown (explicitly requested or approved) | 09-engineering/to-tickets | 08-architecture/domain-modeling |
+| Independent ticket review | 12-code-review/code-review-excellence | 12-code-review/spec-to-code-compliance |
 | Debugging | 11-debugging/systematic-debugging | 11-debugging/reproduce-bug |
 | Regression tests | 10-testing/test-driven-development | 10-testing/javascript-testing-patterns |
 | Browser QA | 10-testing/playwright | 10-testing/e2e-testing-patterns |
@@ -46,4 +51,4 @@ Use only framework-compatible portions of generic skills. Do not apply Next.js, 
 - Do not expose credentials, production data, customer communications or personal information in logs, screenshots, fixtures, prompts or external tools. Use isolated local test data. Never trigger real email delivery, provisioning or production database writes during tests.
 - No unrelated refactors, speculative dependencies, stack migration, forced upgrades, force-push, production deployment, DNS changes or destructive database actions without specific authorization.
 - Use actual package scripts from their respective directories. Do not run repository-wide tooling over vendored .agents examples. Keep generated reports and secrets out of commits.
-- Before declaring implementation complete, read verification-before-completion; report observed check results, scoped diff, unresolved risks and skipped checks. Research and documentation tasks must not claim runtime tests passed without execution.
+- Before declaring implementation complete, read verification-before-completion; report observed check results, scoped diff, unresolved risks and skipped checks. Research and documentation tasks must not claim runtime tests passed without execution. Update the assigned ticket and STATE.md for substantive work or handoffs, with observed evidence and the next authorized action; avoid unrelated state churn for trivial edits.
