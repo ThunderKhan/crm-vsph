@@ -1,0 +1,37 @@
+# VSPH CRM — current engineering state
+
+Last updated: 2026-11-29
+
+Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
+
+## Current milestone
+
+Agent infrastructure setup on the personal fork `ThunderKhan/crm-vsph`, branch `chore/agent-infrastructure`. Dashboard discovery and redesign are separate work and have not been authorized by this setup.
+
+## Baseline and evidence
+
+- Inspected branch baseline: [705259c](https://github.com/ThunderKhan/crm-vsph/commit/705259c9cd0dcb2f2d365dd640587d65720fe83d).
+- The [prior infrastructure audit](docs/AGENT_INFRASTRUCTURE.md) records imported library provenance, compatibility findings and baseline application equality for the previous commits. Its findings are historical, not fresh runtime evidence.
+- This follow-up introduces the state ledger, ticket conventions, product context and agent entry-point documentation only. Inspect Git history and diff to verify the actual resulting commit.
+- Runtime/build/lint/browser checks: NOT RUN for documentation-only setup. No new CI or runtime behavior is certified.
+
+## Ticket frontier
+
+| Ticket / work item | Status | Blocked by | Evidence / next action |
+| --- | --- | --- | --- |
+| Agent infrastructure follow-up (this setup) | IN_REVIEW | None | Review the documentation diff and integration before merge. |
+| Dashboard discovery (prospective, not a ticket yet) | DRAFT | Explicit scope approval | Audit current dashboard and confirm intended metrics, users and access rules once authorized. |
+
+No approved implementation ticket is currently ready. Do not manufacture a feature backlog or assume approval from this ledger.
+
+## Open questions and risks
+
+- Dashboard personal scope versus tenant-wide module visibility remains a known policy question; see [ENGINEERING.md](ENGINEERING.md). Resolve it with the product owner before changing permissions or metrics.
+- Root and frontend design guidance differ in places. Apply the existing precedence rules, not a global restyle.
+- Existing contact-specific CI is not a repository-wide quality gate. Broader CI or branch protection requires separate review and authorization.
+
+## Handoff
+
+- Next authorized action: review the infrastructure documentation changes and confirm whether to integrate the branch.
+- After explicit approval for dashboard discovery, create a scoped spec and propose a dependency-aware ticket breakdown. Do not implement until approved.
+- When resuming, verify HEAD, worktree status, scope and ticket dependencies. Record actual results and blockers in the ticket; keep this ledger concise.
