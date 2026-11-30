@@ -4,6 +4,14 @@ Last updated: 2026-11-30
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
+## Contact links and email attachments (feat/contact-links-email-attachments)
+
+- [CRM-003](docs/tickets/CRM-003-contact-readable-links.md) — IN_REVIEW; canonical contact-code route, UUID compatibility and tenant-scoped lookup.
+- [CRM-004](docs/tickets/CRM-004-contact-email-attachments.md) — IN_REVIEW; transient local attachments through existing Resend transport.
+- Base: upstream and fork main `b375a29` after fast-forward. User authorized both slices; no dependencies between them, shared feature branch requested.
+- Application source implemented on the feature branch; 5/5 isolated attachment validation tests passed (four source/test blob hashes matched remote). Readable-route DB, mocked transport, full build/lint/browser suites and independent review pending. Checkout blocked in the sandbox by GitHub DNS resolution.
+- Next action: fetch feature branch locally, run applicable regression gates, inspect rendered behavior and record review evidence. No production email, DB write or deployment.
+
 ## Dashboard scroll hotfix (fix/dashboard-scroll-overflow)
 
 Base: upstream main `ee9acfa` (merged dashboard PR #8). User confirmed live dashboard loads, then reported a second vertical scrollbar and excessive blank space below the final cards. Source inspection identifies the compact viewport shell missing outer overflow containment. Scope: dashboard/preview shell only; contain outer overflow, contain inner overscroll, reset document scroll when switching shell modes. Desktop/mobile authenticated mocked browser checks assert bounded document, accessible inner scrolling and normal bottom padding. Existing CI extended to hotfix branch; fresh results pending. No backend, schema, hosting or production changes. Original production issue not independently reproduced in this environment; verify after deployment.
@@ -49,3 +57,14 @@ No approved implementation ticket is currently ready. Do not manufacture a featu
 - Next authorized action: review the infrastructure documentation changes and confirm whether to integrate the branch.
 - After explicit approval for dashboard discovery, create a scoped spec and propose a dependency-aware ticket breakdown. Do not implement until approved.
 - When resuming, verify HEAD, worktree status, scope and ticket dependencies. Record actual results and blockers in the ticket; keep this ledger concise.
+
+### Contact feature verification follow-up (2026-11-30)
+Developer reports 101 unit tests passed, 5 database-dependent tests skipped, 0 test failures. Scoped frontend lint failed on attachment filename regex; corrected without weakening validation. Re-run frontend contact tests and scoped lint, confirm build output, run browser and isolated database regression before review/merge. No deployment authorized.
+
+Developer-reported at 4cfeb29: scoped contact lint PASS, contact workspace 16/16 PASS; Vite build FAIL (Windows extensionless import collision), browser BLOCKED (Playwright absent). Utility renamed and component import made explicit on feature branch; re-run lint, unit tests, production build and browser suite with CI-pinned Playwright installed. No production changes.
+
+Contact preview follow-up: existing development-only contact preview extended for code routes, list navigation, legacy UUID demonstration, simulated attachment validation; shared layout now recognizes code paths. User can run frontend npm run dev and open /dev/contact-preview?contact_code=CON-000003. No authentication or backend required. New tests authored; runtime verification pending.
+
+Developer-reported at 4983dfc: lint PASS, workspace 16/16 PASS, Vite build PASS (chunk warning), browser 21/21 PASS. User visually approved 3179771 preview and requested attachment microinteractions; implemented scoped CSS motion, accessible feedback, immediate removal, and a focused browser regression on same branch. Latest full checks, DB integration, independent review and actual email delivery remain unverified. No live send performed.
+
+At 43c827b developer reports scoped lint, 16/16 workspace, 14/14 preview, production build and 23/23 browser tests PASS; previous backend 64 pass/5 skip and motion 9/9 pass. User accepted preview. Both tickets IN_REVIEW; open upstream PR, await existing PR CI (isolated MySQL and locked build) and independent review. No live email or deployment performed.
