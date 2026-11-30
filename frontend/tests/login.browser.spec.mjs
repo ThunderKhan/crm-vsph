@@ -61,6 +61,8 @@ test("loading prevents duplicate submission and rejected credentials are recover
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
     await expect.poll(() => requests).toBe(1);
+    await page.getByLabel("Password", { exact: true }).press("Enter");
+    expect(requests).toBe(1);
   } finally {
     release();
   }
@@ -69,3 +71,31 @@ test("loading prevents duplicate submission and rejected credentials are recover
   expect(await page.evaluate(() => localStorage.getItem("vsph_auth_token"))).toBeNull();
   expect(requests).toBe(1);
 });
+
+for (const [role, target] of [["ADMIN", "/v2/dashboard"], ["SUPER_ADMIN", "/superadmin"]]) {
+  test(`successful ${role} login retains session and routes by response role`, async ({ page }) => {
+    const user = {
+      id: 101, name: "Fixture User", email: "test@example.invalid", role,
+      orgRole: role === "ADMIN" ? "ORG_ADMIN" : "",
+      isTenantOwner: role === "ADMIN", tenantId: role === "ADMIN" ? 12 : null,
+      tenantName: role === "ADMIN" ? "Fixture organization" : null,
+      tenantCode: role === "ADMIN" ? "FIXTURE" : null,
+      modules: null, moduleActions: null,
+    };
+    await page.route("**/api/auth/login", route => route.fulfill({
+      status: 200, json: { success: true, token: "synthetic-test-token", user },
+    }));
+    await page.goto("/v2/login");
+    await page.getByLabel("Work email").fill(user.email);
+    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(url => url.pathname === target);
+    const session = await page.evaluate(() => ({
+      token: localStorage.getItem("vsph_auth_token"),
+      role: localStorage.getItem("vsph_user_role"),
+      modules: localStorage.getItem("vsph_user_modules"),
+      actions: localStorage.getItem("vsph_user_actions"),
+    }));
+    expect(session).toEqual({ token: "synthetic-test-token", role, modules: "null", actions: "null" });
+  });
+}

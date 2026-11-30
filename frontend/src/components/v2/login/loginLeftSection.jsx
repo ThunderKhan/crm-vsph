@@ -27,7 +27,7 @@ const LoginBrandPanel = () => (
             </g>
         </svg>
         <div className="crm-login-brand-copy">
-            <p>Building What's<br />Next.</p>
+            <p>Building What's <br />Next.</p>
             <span>VSPH CRM</span>
         </div>
     </aside>

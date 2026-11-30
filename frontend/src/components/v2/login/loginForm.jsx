@@ -116,8 +116,8 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                     {isLoading && <Loader2 size={18} className="crm-login-spinner" aria-hidden="true" />}
                     {isLoading ? "Signing in…" : "Sign in"}
                 </button>
-                <span className="sr-only" role="status">{isLoading ? "Signing in…" : ""}</span>
             </form>
+            <span className="sr-only" role="status">{isLoading ? "Signing in…" : ""}</span>
 
             <p className="crm-login-help">Need access? Contact your administrator.</p>
         </section>
