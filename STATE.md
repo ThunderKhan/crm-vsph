@@ -1,6 +1,6 @@
 # VSPH CRM — current engineering state
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
@@ -29,6 +29,12 @@ No approved implementation ticket is currently ready. Do not manufacture a featu
 - Dashboard personal scope versus tenant-wide module visibility remains a known policy question; see [ENGINEERING.md](ENGINEERING.md). Resolve it with the product owner before changing permissions or metrics.
 - Root and frontend design guidance differ in places. Apply the existing precedence rules, not a global restyle.
 - Existing contact-specific CI is not a repository-wide quality gate. Broader CI or branch protection requires separate review and authorization.
+
+## Login redesign branch (30 November 2026)
+
+- [CRM-002](docs/tickets/CRM-002-login-experience-redesign.md) — IN_REVIEW on `feat/login-redesign`, based on shared main `c5a1427`.
+- User-approved Hirael-inspired layout plus anti-slop/engineering audit corrections; runtime checks and independent review pending. Existing login DB integration requires no schema change; central-platform end-to-end verification remains externally dependent per integration contract. No changes to dashboard branches or production.
+- Next action: verify actual login route locally and review the scoped diff.
 
 ## Handoff
 
