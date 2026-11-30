@@ -4,6 +4,19 @@ Last updated: 2026-11-30
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
+## Opportunities listing redesign (approved 2026-11-30)
+
+Branch feat/opportunities-redesign from 3cc49c0521ad023ab7527ff6b73ef17f01f50433. Fork synchronized; CRM-026–029 reserved after checking creation-experience CRM-010–021 and upstream CRM-022–025. [Specification](docs/opportunities-list-redesign.md).
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-026](docs/tickets/CRM-026-opportunities-workspace-foundation.md) | IN_REVIEW | CI 46420472960 SUCCESS; progression authorized; review pending |
+| [CRM-027](docs/tickets/CRM-027-opportunities-discovery.md) | IN_REVIEW | CI 46422246973 SUCCESS; progression authorized; review pending |
+| [CRM-028](docs/tickets/CRM-028-opportunities-commercial-context.md) | IN_REVIEW | CI 46425069285 SUCCESS; progression authorized; review pending |
+| [CRM-029](docs/tickets/CRM-029-opportunities-selection-export.md) | IN_REVIEW | CI 46426863574 SUCCESS; final audit hardening CI pending |
+
+Slice 01 reuses Contacts CSS and native Accounts listing patterns, with development-only fixture adapter and dedicated CI. Existing form, schema, API and stage contract unchanged. Local Git DNS failure prevents full checkout; no local runtime evidence, independent review or production writes. CI 46419516563 failed only on two Opportunities browser tests due to ambiguous record/action button names. Corrected three selectors; fresh CI 46420472960 SUCCESS (3/3 opportunity browser checks, frontend and backend jobs). User authorized CRM-027. Discovery adds bounded tenant-scoped query/filter options, personal views, date range, sorting, synthetic fixture and regression coverage; CI 46422246973 SUCCESS. User authorized CRM-028; exact decimal display, UTC close context, next step and scoped account/contact links added, shared list/detail projection and regressions authored; CI 46425069285 SUCCESS. User authorized CRM-029; page-local VIEW selection, explicit CSV/XLSX scope, confirmed hard deletion and failure recovery implemented; CI 46426863574 SUCCESS. Final audit [report](docs/opportunities-list-release-audit.md): upstream unchanged, activity authorization and detail deletion hardening authored, fresh CI pending. Independent review/visual release acceptance remain pending. Reconcile state with concurrent creation-experience branch on integration.
+
 ## Accounts listing redesign (approved 2026-11-30)
 
 Branch `feat/accounts-redesign` from synchronized fork/upstream main `f59a9ff5c10d73a7d230f1d9863e48e76d613a59`. IDs CRM-022–025 reserved to avoid concurrent creation-experience CRM-010–021. [Specification](docs/accounts-list-redesign.md).
