@@ -30,6 +30,12 @@ No approved implementation ticket is currently ready. Do not manufacture a featu
 - Root and frontend design guidance differ in places. Apply the existing precedence rules, not a global restyle.
 - Existing contact-specific CI is not a repository-wide quality gate. Broader CI or branch protection requires separate review and authorization.
 
+## Login redesign branch (30 November 2026)
+
+- [CRM-002](docs/tickets/CRM-002-login-experience-redesign.md) — IN_REVIEW on `feat/login-redesign`, based on shared main `c5a1427`.
+- Approved Concept A source implementation; runtime checks and independent review pending. No changes to dashboard branches or production.
+- Next action: verify actual login route locally and review the scoped diff.
+
 ## Handoff
 
 - Next authorized action: review the infrastructure documentation changes and confirm whether to integrate the branch.

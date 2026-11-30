@@ -1,0 +1,71 @@
+import { test, expect } from "@playwright/test";
+
+// Every API request is intercepted; no live database or credentials are used.
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/**", route => route.fulfill({ status: 503, json: { success: false } }));
+});
+
+test("shared route, legacy aliases, and dedicated superadmin entry", async ({ page }) => {
+  for (const path of ["/", "/v2/login/client", "/v2/login/admin", "/v2/login/employee"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/v2\/login$/);
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  }
+  await page.goto("/v2/login/superadmin");
+  await expect(page.getByRole("heading", { name: "Superadmin login" })).toBeVisible();
+});
+
+test("desktop composition, keyboard focus, validation and password visibility", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/v2/login");
+  await expect(page.locator(".crm-login-brand")).toBeVisible();
+  await expect(page.getByText("Building What's Next.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Relationship intelligence", { exact: false })).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Work email")).toBeFocused();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  expect(await page.getByLabel("Work email").evaluate(input => input.validity.valueMissing)).toBe(true);
+  await page.getByLabel("Work email").fill("test@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "password");
+});
+
+test("mobile and reduced motion keep the form usable", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/v2/login");
+  await expect(page.locator(".crm-login-brand")).toBeHidden();
+  await expect(page.getByRole("img", { name: "VSPH" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCSS("transition-duration", "0s");
+});
+
+test("loading prevents duplicate submission and rejected credentials are recoverable", async ({ page }) => {
+  let requests = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/auth/login", async route => {
+    requests++;
+    expect(route.request().postDataJSON()).toEqual({ email: "test@example.invalid", password: "fixture-password" });
+    await gate;
+    await route.fulfill({ status: 401, json: { success: false, message: "Invalid password" } });
+  });
+  await page.goto("/v2/login");
+  await page.getByLabel("Work email").fill("test@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  try {
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    await expect.poll(() => requests).toBe(1);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("alert")).toContainText("Check your email and password");
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => localStorage.getItem("vsph_auth_token"))).toBeNull();
+  expect(requests).toBe(1);
+});
