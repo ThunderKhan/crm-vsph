@@ -1,6 +1,6 @@
 # CRM-009 — Preview a contact email before sending
 
-- Status: IN_REVIEW
+- Status: IN_PROGRESS
 - Feature/spec: [Contact email preview](../contact-email-preview.md)
 - Blocked by: None (CRM-004 attachment source integrated into main)
 - Owner/session: ChatGPT implementation session
@@ -25,6 +25,7 @@ Campaign or template editor changes, actual test delivery, new dependencies, DB 
 - [ ] Template lookup stays tenant-scoped; route uses CONTACTS CREATE; sandbox and deny-by-default resource policy contain HTML; known VSPH logo uses only the bundled local asset.
 - [ ] Desktop/mobile preview, keyboard focus, reduced motion, and existing contact dialog behavior verified in browser.
 - [ ] Backend and contact regression suites, scoped lint and Vite build pass.
+- [ ] Approved follow-up: Preview occupies the entire viewport, including loading/error; desktop envelope uses available width/height, mobile stays centered at maximum 375px, compact Compose returns with the same draft, and send/cancel remain reachable on narrow and short screens.
 
 ## Verification plan
 Backend npm test and isolated contact HTTP suite as applicable; frontend npm run test:contact-workspace, test:contact-preview, test:contact-motion, lint:contact, build, test:contact-browser using existing pinned runner. Review permissions and external-resource isolation; use synthetic data and mock transport only. Roll back via feature revert; no migration.
@@ -46,5 +47,12 @@ Backend npm test and isolated contact HTTP suite as applicable; frontend npm run
 - User reported PR #12 merged; independently confirmed upstream squash commit `bd8d97873a876be86e59f7fbfa2f22be96361d0b`. CI run [46379106245](https://github.com/vsph-global/crm-vsph/actions/runs/46379106245): backend regression, isolated DB/Prisma, frontend model regression, production build and dashboard lint PASS; strict contact lint FAIL (`react-hooks/preserve-manual-memoization`, EmailPreview.jsx:11); all browser suites SKIPPED. Merge happened before these checks finished. Hosted behavior not verified.
 - Corrective branch `fix/email-preview-memoization` from `bd8d97873a876be86e59f7fbfa2f22be96361d0b`: extract HTML and logo as scalar inputs so the memo callback and dependency list reference the same values; no lint suppression, sandbox or transport change. Extend existing browser regression to assert stable srcdoc after mobile viewport switch. Fresh lint/browser/full CI pending. Local checkout remains blocked by GitHub DNS.
 
+- Corrective PR #13 squash merged at `6bd26d8b61ba03227ada875c6f646105b975c95e`; [CI 46380311933](https://github.com/vsph-global/crm-vsph/actions/runs/46380311933) independently verified SUCCESS, including strict contact lint, contact/browser suites, backend and DB gates. This is evidence for the previous layout only.
+- Stakeholder feedback interpreted by user as full-screen preview, with implementation authorized. Branch `feat/contact-email-fullscreen` from `6bd26d8b61ba03227ada875c6f646105b975c95e`. Layout-only change; no React/API or delivery edits. A native-dialog Chromium harness with synthetic markup and relevant CSS demonstrated old desktop bounds 840×810 vs new 1280×900, iframe 718×378 vs 1204×459; 375px mobile envelope, 390×844 / 360×640 / 844×390 full-screen bounds, visible footer, no horizontal body overflow, compact width 560 on return. First layout experiment did not grow the iframe; flex scroll-body adjustment resolved it. This is isolated layout evidence, not full app testing.
+- Added application-level Playwright regression for actual bounds, frame growth, stable sandboxed document, mobile sizing, footer visibility, no horizontal overflow and compact Compose return. NOT RUN locally: GitHub DNS prevents checkout; fresh CI and stakeholder visual confirmation pending.
+
+- Fullscreen review FS-01–03 remediation: viewport-relative frame height floor and compact attachment rows, loading/error/retry bounds and long-template/five-attachment test coverage. Impeccable Operate/polish/audit/craft floor, anti-ui-slop, better-motion, review-animations and accessibility guidance consulted. Existing brand preserved; remove width animation (repeated iframe layout), keep indicators and press feedback with reduced-motion override, remove redundant stage border, constrain plain text line length, restore persistent Preview focus on retry. No changes to renderer, transport or permissions.
+- Isolated Chromium synthetic harness: prior 280px vs polished 495px iframe at 1280×900 with five attachments; 1366×768, 2560×1440, 390×844, 320×568, 844×390 also passed height, no outer horizontal overflow, full bounds, footer and content/attachment scrolling checks. Loading/error geometry passed. First harness attempts needed correction for non-overflowing large viewport and Playwright cross-frame auto-scroll on narrow viewport; used explicit scrollIntoView in each context. Full app tests and visual verification pending; no local checkout due DNS; Impeccable launcher unavailable. Authored synthetic one-shot failure and long-template fixture plus Node and browser regressions.
+
 ## Handoff
-Review corrective PR and require fresh green CI (including strict lint and browser suites) before merge; then confirm production preview using a safe draft without delivery. Record evidence before DONE. Updated 2026-11-30.
+Run full contact/browser and PR CI on the updated layout; confirm production preview without delivery and close CRM-009 only after acceptance. No PR, merge or deployment performed for this change. Updated 2026-11-30.
