@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, AlertCircle, ArrowRight } from 'lucide-react'
 import { api } from "../../../utils/api"
+import { isLoginResponse } from "./loginResponse.js"
 
 const LOGIN_TIMEOUT_MS = 20000;
 
@@ -60,13 +61,16 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
             const res = await api.post("/api/auth/login", {
                 email: credentials.get('email'),
                 password: credentials.get('password'),
-            }, { signal: controller.signal });
+            }, { signal: controller.signal, authenticated: false });
             if (activeRequest.current !== controller) return;
             if (controller.signal.aborted) throw new DOMException('Login timed out', 'AbortError');
 
-            if (res.success) {
+            if (res?.success === true) {
+                if (!isLoginResponse(res)) {
+                    setError("The service returned an invalid sign-in response. Contact your administrator.");
+                    return;
+                }
                 const user = res.user;
-                localStorage.setItem("vsph_auth_token", res.token);
                 localStorage.setItem("vsph_user_id", user.id);
                 localStorage.setItem("vsph_user_role", user.role);
                 localStorage.setItem("vsph_user_name", user.name);
@@ -78,19 +82,27 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                 localStorage.setItem("vsph_tenant_code", user.tenantCode || "");
                 localStorage.setItem("vsph_user_modules", JSON.stringify(user.modules ?? null));
                 localStorage.setItem("vsph_user_actions", JSON.stringify(user.moduleActions ?? null));
+                // Publish the token only after its associated metadata has been written.
+                localStorage.setItem("vsph_auth_token", res.token);
 
                 if (user.role === "SUPER_ADMIN") {
                     navigate("/superadmin");
                 } else {
                     navigate("/v2/dashboard");
                 }
-            } else {
+            } else if (res?.success === false) {
                 setError("Unable to sign in. Check your details or contact your administrator.");
+            } else {
+                setError("The service returned an invalid sign-in response. Contact your administrator.");
             }
         } catch (err) {
             if (activeRequest.current !== controller) return;
             if (controller.signal.aborted) {
                 setError("Sign-in timed out. Check your connection and try again.");
+            } else if (err.code === "API_NOT_CONFIGURED") {
+                setError("Sign-in is not configured. Contact your administrator.");
+            } else if (err.code === "INVALID_API_RESPONSE") {
+                setError("The service returned an invalid sign-in response. Contact your administrator.");
             } else if (err.status === 400) {
                 setError("Check your email and password, then try again.");
             } else if (err.status === 401 || err.status === 404) {

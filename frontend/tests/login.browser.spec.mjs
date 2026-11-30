@@ -77,9 +77,9 @@ test("loading prevents duplicate submission and rejected credentials are recover
 for (const [role, target] of [["ADMIN", "/v2/dashboard"], ["SUPER_ADMIN", "/superadmin"]]) {
   test(`successful ${role} login retains session and routes by response role`, async ({ page }) => {
     const user = {
-      id: 101, name: "Fixture User", email: "test@example.invalid", role,
-      orgRole: role === "ADMIN" ? "ORG_ADMIN" : "",
-      isTenantOwner: role === "ADMIN", tenantId: role === "ADMIN" ? 12 : null,
+      id: "fixture-user-id", name: "Fixture User", email: "test@example.invalid", role,
+      orgRole: role === "ADMIN" ? "ORG_SUPER_ADMIN" : "PLATFORM_SUPERADMIN",
+      isTenantOwner: role === "ADMIN", tenantId: role === "ADMIN" ? "fixture-tenant-id" : null,
       tenantName: role === "ADMIN" ? "Fixture organization" : null,
       tenantCode: role === "ADMIN" ? "FIXTURE" : null,
       modules: null, moduleActions: null,
@@ -244,4 +244,30 @@ test("reference layout groups the logo and form on the right of the light artwor
   expect(Math.abs(logoBox.x - emailBox.x)).toBeLessThanOrEqual(1);
   expect(logoBox.y + logoBox.height).toBeLessThan(emailBox.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("invalid successful response does not create a session", async ({ page }) => {
+  await page.route("**/api/auth/login", route => route.fulfill({
+    status: 200, json: { success: true, token: "fixture-token" },
+  }));
+  await page.goto("/v2/login");
+  await page.getByLabel("Work email").fill("test@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("invalid sign-in response");
+  await expect(page).toHaveURL(/\/v2\/login$/);
+  expect(await page.evaluate(() => localStorage.getItem("vsph_auth_token"))).toBeNull();
+});
+
+test("malformed error JSON preserves HTTP status and stale bearer is not sent to login", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vsph_auth_token", "stale-fixture-token"));
+  await page.route("**/api/auth/login", route => {
+    expect(route.request().headers().authorization).toBeUndefined();
+    return route.fulfill({ status: 503, contentType: "application/json", body: "invalid JSON" });
+  });
+  await page.goto("/v2/login");
+  await page.getByLabel("Work email").fill("test@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("temporarily unavailable");
 });

@@ -33,7 +33,7 @@ No approved implementation ticket is currently ready. Do not manufacture a featu
 ## Login redesign branch (30 November 2026)
 
 - [CRM-002](docs/tickets/CRM-002-login-experience-redesign.md) — IN_REVIEW on `feat/login-redesign`, based on shared main `c5a1427`.
-- User-approved Hirael-inspired layout revision with existing microinteractions and UX hardening; runtime checks and independent review pending. No changes to dashboard branches or production.
+- User-approved Hirael-inspired layout plus anti-slop/engineering audit corrections; runtime checks and independent review pending. Existing login DB integration requires no schema change; central-platform end-to-end verification remains externally dependent per integration contract. No changes to dashboard branches or production.
 - Next action: verify actual login route locally and review the scoped diff.
 
 ## Handoff

@@ -42,6 +42,18 @@ User reviewed the local screenshot and approved adapting the supplied Hirael Log
 - Source verification: form changes limited to help/error placement; authentication handler and API untouched. Runtime checks NOT RUN: git ls-remote failed (Could not resolve host: github.com) on this session. Independent review pending.
 - Guidance: better-layout, impeccable craft-floor, better-motion, verification-before-completion.
 
+## Engineering and anti-slop audit (30 November 2026)
+
+Audited current Hirael-inspired source, design tokens, AGENTS/ENGINEERING, authentication controller/middleware, Prisma schema, session/password helpers, entitlement service, invitation and central platform contracts, and existing regression tests. Applied anti-ui-slop audit/craft, impeccable operate, code-review-excellence, accessibility and framework security guidance.
+
+Corrections: remove decorative entrance animation (keep artwork/approved composition), use 16px supporting form copy, suppress disabled toggle hover, reserve action blue for controls rather than passive brand copy. Validate successful login response before writing session metadata/token; reject missing identity/grants; do not send stale bearer to login; report missing API configuration and malformed API responses accurately; preserve HTTP error status when parsing fails. Backend rejects non-string/absent credentials before database access and sets Cache-Control: no-store on login controller responses. No new dependency, schema or migration.
+
+Evidence: executed 10 pure response-guard input checks in connector JavaScript runtime before committing the identical function source; expanded Node unit, Playwright and backend HTTP tests written but not executed as repository suites. Fresh git ls-remote in local execution environment failed with Could not resolve host: github.com. Browser/render, full build/lint, DB integration and independent review NOT RUN.
+
+Integration: existing POST /api/auth/login, user/tenant/entitlement records, scrypt password verification, signed bearer sessions and invite acceptance already implement the required workflow. No new DB wiring required. docs/INTEGRATION_CONTRACT.md records central platform end-to-end verification pending external base URL/shared secret/field confirmation; actual live state not verified. Do not send test requests to production or create data. Before release, verify VITE_API_URL, CORS_ORIGINS, signing secret presence, isolated DB fixture auth, invitations and entitlement transitions.
+
+Inherited security risks requiring dedicated high-risk review: distinguishable unauthenticated login responses (account enumeration), no app-level login throttle visible in inspected server/router (edge protection/proxy topology unknown), legacy plaintext upgrade path, bearer in localStorage (XSS exposure). Do not alter these policies in a UI ticket without a separately reviewed threat model, compatibility and regression plan.
+
 ## Out of scope
 
 Backend, auth protocol, authorization, onboarding, dependency upgrades, global design changes, deployment, merge and unrelated dashboard work.

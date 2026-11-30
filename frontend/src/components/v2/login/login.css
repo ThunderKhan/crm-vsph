@@ -43,7 +43,7 @@
 .crm-login-heading p {
     margin-top: 8px;
     color: var(--color-text-secondary);
-    font-size: .9375rem;
+    font-size: 1rem;
     line-height: 1.5;
 }
 .crm-login-form form { display: grid; gap: 20px; }
@@ -126,9 +126,9 @@
 }
 .crm-login-toggle-icon[data-visible="true"] { opacity: 1; transform: scale(1); }
 @media (hover: hover) and (pointer: fine) {
-    .crm-login-password-toggle:hover { color: var(--color-vsph-navy); background: var(--color-vsph-grey); }
+    .crm-login-password-toggle:hover:not(:disabled) { color: var(--color-vsph-navy); background: var(--color-vsph-grey); }
 }
-.crm-login-password-toggle:active { background: var(--color-vsph-grey); }
+.crm-login-password-toggle:active:not(:disabled) { background: var(--color-vsph-grey); }
 .crm-login-submit {
     position: relative;
     display: grid;
@@ -232,13 +232,6 @@
     pointer-events: none;
 }
 .crm-login-art-highlight { opacity: .65; }
-@media (prefers-reduced-motion: no-preference) {
-    .crm-login-art-highlight { animation: crm-login-path-arrival 3.6s ease-out both; }
-}
-@keyframes crm-login-path-arrival {
-    from { opacity: .2; transform: translate(-8px, -8px); }
-    to { opacity: .65; transform: translate(0, 0); }
-}
 .crm-login-brand-copy { max-width: 440px; }
 .crm-login-brand-copy p {
     font-size: clamp(2rem, 3.1vw, 3rem);
@@ -249,7 +242,7 @@
 .crm-login-brand-copy span {
     display: block;
     margin-top: 16px;
-    color: var(--color-vsph-core-blue);
+    color: var(--color-vsph-navy);
     font-size: .875rem;
     font-weight: 500;
 }

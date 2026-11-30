@@ -14,14 +14,19 @@ const getAuthHeaders = () => {
   return headers;
 };
 
-async function request(method, endpoint, data, { signal } = {}) {
+async function request(method, endpoint, data, { signal, authenticated = true } = {}) {
   if (isContactPreview()) {
     if (!previewRequest) throw new Error("Preview API is not initialized");
     // Never fall through to a configured real backend in preview mode.
     return previewRequest(method, endpoint, data);
   }
-  const response = await fetch(`${BASE_URL}${endpoint}`, {
-    method, headers:getAuthHeaders(),
+  if (typeof BASE_URL !== "string") {
+    const error = new Error("API URL is not configured");
+    error.code = "API_NOT_CONFIGURED";
+    throw error;
+  }
+  const response = await fetch(`${BASE_URL.trim().replace(/\/+$/, "")}${endpoint}`, {
+    method, headers: authenticated ? getAuthHeaders() : { "Content-Type": "application/json" },
     ...(signal ? { signal } : {}),
     ...(method === "GET" ? {} : {body: method === "DELETE" && !data ? undefined : JSON.stringify(data)}),
   });
@@ -29,13 +34,23 @@ async function request(method, endpoint, data, { signal } = {}) {
   let body;
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
-    body = await response.json();
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (response.ok) {
+        const invalid = new Error("Invalid API response");
+        invalid.code = "INVALID_API_RESPONSE";
+        throw invalid;
+      }
+      body = null;
+    }
   } else {
     body = { message: await response.text() };
   }
 
   if (!response.ok) {
-    const error = new Error(body.message || `Request failed (${response.status})`);
+    const error = new Error(typeof body?.message === "string" && body.message ? body.message : `Request failed (${response.status})`);
     error.status = response.status;
     throw error;
   }
