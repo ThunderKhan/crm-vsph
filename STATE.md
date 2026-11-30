@@ -4,6 +4,19 @@ Last updated: 2026-11-30
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
+## Projects listing redesign (approved 2026-11-30)
+
+Branch `feat/projects-redesign` from synchronized main `3cc49c0521ad023ab7527ff6b73ef17f01f50433`. CRM-030–033 reserved; coordinate with Opportunities CRM-026–029 and creation-experience CRM-014. [Specification](docs/projects-list-redesign.md).
+
+| Ticket | Status | Evidence |
+| --- | --- | --- |
+| [CRM-030](docs/tickets/CRM-030-projects-workspace-foundation.md) | IN_REVIEW | CI 46420019573 SUCCESS; independent review and visual acceptance pending |
+| [CRM-031](docs/tickets/CRM-031-projects-discovery.md) | IN_REVIEW | CI 46423009463 SUCCESS; review and visual acceptance pending |
+| [CRM-032](docs/tickets/CRM-032-projects-relationship-context.md) | IN_REVIEW | CI 46425127165 SUCCESS; independent review pending |
+| [CRM-033](docs/tickets/CRM-033-projects-selection-export.md) | IN_REVIEW | CI 46427074699 SUCCESS; release audit findings pending |
+
+Local checkout blocked by GitHub DNS; isolated Node 22.16.0 helper/fixture tests 4/4 PASS (exact committed blob hashes matched); integrated runtime checks NOT RUN locally. Catalog inventory 219 skills; relevant excerpts reviewed: interface-design, React best practices, accessibility, TDD, verification-before-completion, writing-plans/to-tickets. Branch-specific CI includes project, contact and account browser suites, lint regression and isolated backend checks. Next: [final release audit](docs/projects-list-release-audit.md) hardening checkpoint implemented; fresh CI pending. Opportunities main merge reconciled at d3a84c6; combined CI pending. Creation branch reconciliation (if merged later), independent review and real smoke remain release gates. Foundation CI 46420019573 SUCCESS; user authorized progression. Local discovery helper tests 4/4 PASS, full integrated checks pending. No production changes or PR.
+
 ## Opportunities listing redesign (approved 2026-11-30)
 
 Branch feat/opportunities-redesign from 3cc49c0521ad023ab7527ff6b73ef17f01f50433. Fork synchronized; CRM-026–029 reserved after checking creation-experience CRM-010–021 and upstream CRM-022–025. [Specification](docs/opportunities-list-redesign.md).
