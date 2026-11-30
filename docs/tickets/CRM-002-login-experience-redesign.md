@@ -26,6 +26,14 @@ Explicitly requested on the same branch. Keep Concept A and authentication contr
 - [ ] Execute motion regression cases, inspect default/hover/focus/pressed/loading/error and reduced-motion behavior, including rapid reversal and narrow mobile. Browser verification pending.
 - Source verification: unchanged handleLogin function, no route, API, session or dependency changes. Runtime verification NOT RUN: fresh git ls-remote failed with "Could not resolve host: github.com" in the execution environment.
 
+## UX-hardening follow-up (30 November 2026)
+
+Authorized on the same branch as a single commit. Keep existing brand artwork, logo and composition intact. Inline accessible field validation, username/current-password autofill semantics and submission from actual form values; preserve exact password whitespace. Reserve server-feedback space below the form, preserve credentials after recoverable failures, differentiate 400/401/403/404/429/5xx, network and timeout states. Abort stalled sign-in after 20 seconds and abort on route unmount; no automatic retry. Optional abort signal for API POST is additive; other callers unchanged. Adjust short-viewport spacing and collapse tablet layout below 900px; maintain normal scrolling and forced-colors focus. Existing-session redirects, password recovery and authentication security policy are separate decisions; do not infer validity from localStorage.
+
+- [ ] Run expanded browser regression suite, render 320/390/768/1366/1440 sizes, inspect real autofill, zoom, keyboard, screen reader, forced colors and error layout. Manual/runtime verification pending.
+- Source checks: session writes and role redirects preserved; same login endpoint and payload fields; artwork and route unchanged. Build/lint/browser NOT RUN — fresh git ls-remote failed: Could not resolve host: github.com. No completion or production clearance.
+- Guidance consulted: impeccable harden/craft-floor, accessibility and verification-before-completion; existing design and engineering rules.
+
 ## Out of scope
 
 Backend, auth protocol, authorization, onboarding, dependency upgrades, global design changes, deployment, merge and unrelated dashboard work.

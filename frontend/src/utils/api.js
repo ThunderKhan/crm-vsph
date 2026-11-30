@@ -14,7 +14,7 @@ const getAuthHeaders = () => {
   return headers;
 };
 
-async function request(method, endpoint, data) {
+async function request(method, endpoint, data, { signal } = {}) {
   if (isContactPreview()) {
     if (!previewRequest) throw new Error("Preview API is not initialized");
     // Never fall through to a configured real backend in preview mode.
@@ -22,6 +22,7 @@ async function request(method, endpoint, data) {
   }
   const response = await fetch(`${BASE_URL}${endpoint}`, {
     method, headers:getAuthHeaders(),
+    ...(signal ? { signal } : {}),
     ...(method === "GET" ? {} : {body: method === "DELETE" && !data ? undefined : JSON.stringify(data)}),
   });
 
@@ -43,7 +44,7 @@ async function request(method, endpoint, data) {
 }
 export const api = {
   get: endpoint => request("GET",endpoint),
-  post: (endpoint,data) => request("POST",endpoint,data),
+  post: (endpoint,data,options) => request("POST",endpoint,data,options),
   put: (endpoint,data) => request("PUT",endpoint,data),
   patch: (endpoint,data) => request("PATCH",endpoint,data),
   delete: (endpoint,data) => request("DELETE",endpoint,data),

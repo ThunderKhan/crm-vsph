@@ -25,6 +25,8 @@ test("desktop composition, keyboard focus, validation and password visibility", 
   await expect(page.getByLabel("Work email")).toBeFocused();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   expect(await page.getByLabel("Work email").evaluate(input => input.validity.valueMissing)).toBe(true);
+  await expect(page.getByLabel("Work email")).toBeFocused();
+  await expect(page.getByLabel("Work email")).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Work email").fill("test@example.invalid");
   await page.getByLabel("Password", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "Show password" }).click();
@@ -66,7 +68,7 @@ test("loading prevents duplicate submission and rejected credentials are recover
   } finally {
     release();
   }
-  await expect(page.getByRole("alert")).toContainText("Check your email and password");
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("Check your email and password");
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem("vsph_auth_token"))).toBeNull();
   expect(requests).toBe(1);
@@ -134,4 +136,93 @@ test("Caps Lock feedback is contextual and reduced motion removes animation", as
   await expect(page.getByText("Caps Lock is on", { exact: true })).toHaveCount(0);
   await expect(page.locator(".crm-login-toggle-icon").first()).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".crm-login-arrow-layer")).toHaveCSS("transition-duration", "0s");
+});
+
+test("inline validation, autofill-compatible form values and stable server feedback", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  let requests = 0;
+  await page.route("**/api/auth/login", async route => {
+    requests++;
+    expect(route.request().postDataJSON()).toEqual({ email: "test@example.invalid", password: "  fixture password  " });
+    await route.fulfill({ status: 503, json: { success: false } });
+  });
+  await page.goto("/v2/login");
+  const email = page.getByLabel("Work email");
+  const password = page.getByLabel("Password", { exact: true });
+  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  await email.fill("not-an-email");
+  await submit.click();
+  await expect(email).toBeFocused();
+  await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+  await expect(page.getByText("Enter your password.", { exact: true })).toBeVisible();
+  expect(requests).toBe(0);
+  // Direct DOM value assignment simulates autofill without input events.
+  await email.evaluate(input => { input.value = "test@example.invalid"; });
+  await password.evaluate(input => { input.value = "  fixture password  "; });
+  await submit.click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("temporarily unavailable");
+  await expect(email).toHaveAttribute("aria-invalid", "false");
+  await expect(password).toHaveValue("  fixture password  ");
+  const before = await email.boundingBox();
+  await submit.click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("temporarily unavailable");
+  expect(await email.boundingBox()).toEqual(before);
+  expect(requests).toBe(2);
+});
+
+test("connection failure can be retried without losing credentials", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/auth/login", async route => {
+    if (++attempts === 1) await route.abort("failed");
+    else await route.fulfill({ status: 429, json: { success: false } });
+  });
+  await page.goto("/v2/login");
+  const email = page.getByLabel("Work email");
+  const password = page.getByLabel("Password", { exact: true });
+  await email.fill("test@example.invalid");
+  await password.fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("Check your connection");
+  await expect(password).toHaveValue("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("Too many attempts");
+  expect(attempts).toBe(2);
+});
+
+test("a stalled sign-in times out and unlocks the form", async ({ page }) => {
+  await page.clock.install();
+  let started = false;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/auth/login", async route => {
+    started = true;
+    await gate;
+    await route.fulfill({ status: 503, json: { success: false } }).catch(() => {});
+  });
+  await page.goto("/v2/login");
+  await page.getByLabel("Work email").fill("test@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  try {
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect.poll(() => started).toBe(true);
+    await page.clock.fastForward(20001);
+    await expect(page.locator(".crm-login-feedback").getByRole("alert")).toContainText("timed out");
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("fixture-password");
+    expect(await page.evaluate(() => localStorage.getItem("vsph_auth_token"))).toBeNull();
+  } finally {
+    release();
+  }
+});
+
+test("tablet and short mobile viewport keep the login action reachable", async ({ page }) => {
+  for (const [width, height] of [[768, 1024], [390, 320], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/v2/login");
+    await expect(page.locator(".crm-login-brand")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const submit = page.getByRole("button", { name: "Sign in", exact: true });
+    await submit.scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport();
+  }
 });

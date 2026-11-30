@@ -1,26 +1,68 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, AlertCircle, ArrowRight } from 'lucide-react'
 import { api } from "../../../utils/api"
+
+const LOGIN_TIMEOUT_MS = 20000;
+
+const fieldError = (input) => {
+    if (input.validity.valueMissing) return input.name === 'email' ? 'Enter your work email.' : 'Enter your password.';
+    if (input.validity.typeMismatch) return 'Enter a valid email address.';
+    return '';
+};
 
 const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM workspace." }) => {
     const [showPassword, setShowPassword] = useState(false);
     const [capsLock, setCapsLock] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [formData, setFormData] = useState({ email: '', password: '' });
+    const [fieldErrors, setFieldErrors] = useState({});
+    const activeRequest = useRef(null);
     const navigate = useNavigate();
+
+    useEffect(() => () => {
+        const request = activeRequest.current;
+        activeRequest.current = null;
+        request?.abort();
+    }, []);
+
+    const handleFieldInput = (event) => {
+        const input = event.currentTarget;
+        if (fieldErrors[input.name]) {
+            const message = fieldError(input);
+            setFieldErrors(previous => ({ ...previous, [input.name]: message }));
+        }
+        setError(null);
+    };
 
     const handleLogin = async (e) => {
         e.preventDefault();
-        if (isLoading) return;
-        setIsLoading(true);
+        if (activeRequest.current) return;
+        const form = e.currentTarget;
+        const email = form.elements.namedItem('email');
+        const password = form.elements.namedItem('password');
+        const errors = { email: fieldError(email), password: fieldError(password) };
+        setFieldErrors(errors);
         setError(null);
+        if (errors.email || errors.password) {
+            (errors.email ? email : password).focus();
+            return;
+        }
+
+        // Read actual browser values, including password-manager autofill.
+        const credentials = new FormData(form);
+        const controller = new AbortController();
+        activeRequest.current = controller;
+        const timeout = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+        setIsLoading(true);
+        setShowPassword(false);
         try {
             const res = await api.post("/api/auth/login", {
-                email: formData.email,
-                password: formData.password,
-            });
+                email: credentials.get('email'),
+                password: credentials.get('password'),
+            }, { signal: controller.signal });
+            if (activeRequest.current !== controller) return;
+            if (controller.signal.aborted) throw new DOMException('Login timed out', 'AbortError');
 
             if (res.success) {
                 const user = res.user;
@@ -43,20 +85,31 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                     navigate("/v2/dashboard");
                 }
             } else {
-                setError(res.message || "Login failed");
+                setError("Unable to sign in. Check your details or contact your administrator.");
             }
         } catch (err) {
-            if (err.status === 401 || err.status === 404) {
+            if (activeRequest.current !== controller) return;
+            if (controller.signal.aborted) {
+                setError("Sign-in timed out. Check your connection and try again.");
+            } else if (err.status === 400) {
+                setError("Check your email and password, then try again.");
+            } else if (err.status === 401 || err.status === 404) {
                 setError("Unable to sign in. Check your email and password, or contact your administrator.");
             } else if (err.status === 403) {
                 setError("Access is unavailable. Check your invitation or contact your administrator.");
             } else if (err.status === 429) {
                 setError("Too many attempts. Try again later.");
+            } else if (err.status >= 500) {
+                setError("The service is temporarily unavailable. Try again shortly.");
             } else {
-                setError("Unable to connect. Please try again.");
+                setError("Unable to connect. Check your connection and try again.");
             }
         } finally {
-            setIsLoading(false);
+            clearTimeout(timeout);
+            if (activeRequest.current === controller) {
+                activeRequest.current = null;
+                setIsLoading(false);
+            }
         }
     }
 
@@ -69,26 +122,24 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                 <p>{subtitle}</p>
             </div>
 
-            {error && (
-                <div role="alert" className="crm-login-error">
-                    <AlertCircle size={18} aria-hidden="true" />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            <form onSubmit={handleLogin} aria-busy={isLoading}>
+            <form method="post" noValidate onSubmit={handleLogin} aria-busy={isLoading}>
                 <div className="crm-login-field">
                     <label htmlFor="email">Work email</label>
                     <input
                         id="email"
                         name="email"
                         type="email"
-                        autoComplete="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        aria-invalid={!!fieldErrors.email}
+                        aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
                         placeholder="you@company.com"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        readOnly={isLoading}
+                        onInput={handleFieldInput}
                         required
                     />
+                    {fieldErrors.email && <p id="login-email-error" className="crm-login-field-error" role="alert">{fieldErrors.email}</p>}
                 </div>
 
                 <div className="crm-login-field">
@@ -102,18 +153,20 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                             name="password"
                             type={showPassword ? "text" : "password"}
                             autoComplete="current-password"
-                            aria-describedby={capsLock ? "login-caps-lock" : undefined}
+                            aria-invalid={!!fieldErrors.password}
+                            aria-describedby={[fieldErrors.password && "login-password-error", capsLock && "login-caps-lock"].filter(Boolean).join(" ") || undefined}
                             onKeyDown={updateCapsLock}
                             onKeyUp={updateCapsLock}
                             onBlur={() => setCapsLock(false)}
                             placeholder="Enter your password"
-                            value={formData.password}
-                            onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                            readOnly={isLoading}
+                            onInput={handleFieldInput}
                             required
                         />
                         <button
                             type="button"
                             className="crm-login-password-toggle"
+                            disabled={isLoading}
                             onClick={() => setShowPassword(visible => !visible)}
                             aria-label={showPassword ? "Hide password" : "Show password"}
                         >
@@ -121,6 +174,7 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                             <span className="crm-login-toggle-icon" data-visible={showPassword} aria-hidden="true"><EyeOff size={19} /></span>
                         </button>
                     </div>
+                    {fieldErrors.password && <p id="login-password-error" className="crm-login-field-error" role="alert">{fieldErrors.password}</p>}
                 </div>
 
                 <button type="submit" disabled={isLoading} className="crm-login-submit" data-loading={isLoading}>
@@ -133,7 +187,17 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
             </form>
             <span className="sr-only" role="status">{isLoading ? "Signing in…" : ""}</span>
 
-            <p className="crm-login-help">Need access? Contact your administrator.</p>
+            <div className="crm-login-feedback">
+                <div role="alert" aria-atomic="true">
+                    {error && (
+                        <div className="crm-login-error">
+                            <AlertCircle size={18} aria-hidden="true" />
+                            <span>{error}</span>
+                        </div>
+                    )}
+                </div>
+                <p className="crm-login-help">Need access? Contact your administrator.</p>
+            </div>
         </section>
     )
 }
