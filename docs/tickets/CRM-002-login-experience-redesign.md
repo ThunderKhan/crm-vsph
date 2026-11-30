@@ -19,6 +19,13 @@ AGENTS.md, ENGINEERING.md, STATE.md, PRODUCT.md, DESIGN.md, frontend/DESIGN.md, 
 
 60:40 desktop split with form first, authentic dark logo, white form surface, inset navy panel with static progress-line SVG and official headline. Mobile hides decorative panel. Refine controls, focus, loading, password visibility and accessible errors. Reuse tokens; preserve route and backend contracts, session keys, response-driven navigation, invite path and legacy aliases. HTTP error copy now distinguishes rejected credentials, access denial, throttling and connection failure without exposing raw HTTP error details.
 
+## Microinteraction follow-up (30 November 2026)
+
+Explicitly requested on the same branch. Keep Concept A and authentication contracts. Add interruptible password icon transitions, focused field label feedback, contextual Caps Lock warning, stable submit label and indicator, pointer-capability-gated hover feedback, and a brief inline error entrance. Use CSS only for motion, no new dependencies, no page entrance or looping decorative artwork, no artificial authentication delay. Reduced motion disables all new transforms, transitions and animations. Additional browser cases cover rapid visibility reversal, geometry, focus, Caps Lock and reduced motion. Skills consulted: better-motion (including icon-transitions and transitions references), emil-design-eng, animation-performance, verification-before-completion.
+
+- [ ] Execute motion regression cases, inspect default/hover/focus/pressed/loading/error and reduced-motion behavior, including rapid reversal and narrow mobile. Browser verification pending.
+- Source verification: unchanged handleLogin function, no route, API, session or dependency changes. Runtime verification NOT RUN: fresh git ls-remote failed with "Could not resolve host: github.com" in the execution environment.
+
 ## Out of scope
 
 Backend, auth protocol, authorization, onboarding, dependency upgrades, global design changes, deployment, merge and unrelated dashboard work.

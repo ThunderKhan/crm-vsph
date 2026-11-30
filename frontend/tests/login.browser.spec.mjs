@@ -99,3 +99,39 @@ for (const [role, target] of [["ADMIN", "/v2/dashboard"], ["SUPER_ADMIN", "/supe
     expect(session).toEqual({ token: "synthetic-test-token", role, modules: "null", actions: "null" });
   });
 }
+
+test("microinteractions reverse without changing password or control geometry", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/v2/login");
+  const email = page.getByLabel("Work email");
+  const password = page.getByLabel("Password", { exact: true });
+  await email.focus();
+  await expect(page.locator('label[for="email"]')).toHaveCSS("color", "rgb(0, 105, 200)");
+  await password.fill("fixture-password");
+  const toggle = page.locator(".crm-login-password-toggle");
+  const before = await toggle.boundingBox();
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await expect(password).toHaveValue("fixture-password");
+  await expect(toggle.locator('[data-visible="true"]')).toHaveCSS("opacity", "1");
+  await expect(toggle.locator('[data-visible="false"]')).toHaveCSS("opacity", "0");
+  expect(await toggle.boundingBox()).toEqual(before);
+});
+
+test("Caps Lock feedback is contextual and reduced motion removes animation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/v2/login");
+  const password = page.getByLabel("Password", { exact: true });
+  await password.focus();
+  await password.evaluate(input => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "A", bubbles: true, modifierCapsLock: true }));
+  });
+  await expect(page.getByText("Caps Lock is on", { exact: true })).toBeVisible();
+  await expect(password).toHaveAttribute("aria-describedby", "login-caps-lock");
+  await page.getByLabel("Work email").focus();
+  await expect(page.getByText("Caps Lock is on", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".crm-login-toggle-icon").first()).toHaveCSS("transition-duration", "0s");
+  await expect(page.locator(".crm-login-arrow-layer")).toHaveCSS("transition-duration", "0s");
+});
