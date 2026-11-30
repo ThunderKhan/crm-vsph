@@ -1,5 +1,8 @@
-import { useState, useEffect, useRef } from "react";
-import { Loader2, User } from "lucide-react";
+import { Fragment, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { Loader2, User, ChevronRight } from "lucide-react";
+import CreationSurface from "../ui/CreationSurface";
+import { contactAccountOptions, newContactDraft } from "../contact/contactCreationUtils.js";
+import { ContactCreationNavigation, ContactCreationOverview } from "../contact/ContactCreationOverview.jsx";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";
 import { useDialogExit } from "../contact/useDialogExit";
@@ -20,12 +23,18 @@ const ContactForm = ({
   canAssignCampaign = false,
 }) => {
   const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const isCreate = !contactToEdit && !focusCampaign;
   const {closing,close}=useDialogExit(onClose,workspaceMotion);
   const submitLock=useRef(false);
+  const repeatFocus=useRef(false);
   const [error, setError] = useState("");
   const ownerId=contactToEdit?contactToEdit.contact_owner_fk:readSessionValue("vsph_user_id");
   const ownerName=contactToEdit?contactToEdit.contact_owner?.user_name||"Unknown User":readSessionValue("vsph_user_name")||"Unknown User";
   const [accounts, setAccounts] = useState([]);
+  const [accountQuery, setAccountQuery] = useState("");
+  const [accountLookup, setAccountLookup] = useState({state:"loading",message:""});
+  const [accountAttempt, setAccountAttempt] = useState(0);
   const [projects] = useState([]);
   const [campaigns] = useState([]);
   const [workspaceCampaigns,setWorkspaceCampaigns] = useState([]);
@@ -127,32 +136,35 @@ const ContactForm = ({
         shipping_country: shipping.shipping_country || "",
       };
     } else {
-      return {
-        ...defaultFormData,
-        contact_account_fk: defaultAccountId || "",
-      };
+      return newContactDraft(defaultFormData,defaultAccountId);
     }
   });
 
+  const initialDraft = useRef(JSON.stringify(formData));
+  const requestClose = () => {
+    if (loading || submitLock.current || closing) return;
+    if (isCreate && initialDraft.current !== JSON.stringify(formData) && !window.confirm("Discard this unsaved contact?")) return;
+    close();
+  };
+
   useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
     const fetchAccounts = async () => {
       try {
         const response = await api.get("/api/accounts?limit=100");
-        if (response.success) {
-          setAccounts(
-            response.data.map((acc) => ({
-              id: acc.account_id,
-              name: acc.account_name,
-            })),
-          );
-        }
+        if (!response.success || !Array.isArray(response.data)) throw new Error(response.message || "Could not load accounts.");
+        if (!active) return;
+        setAccounts(response.data.map(acc => ({id:acc.account_id,name:acc.account_name})));
+        setAccountLookup({state:"ready",message:""});
       } catch (err) {
-        console.error("Failed to fetch accounts:", err);
+        if (!active) return;
+        setAccountLookup({state:"error",message:err.message || "Could not load accounts."});
       }
     };
-
-    if (isOpen) fetchAccounts();
-  }, [isOpen]);
+    fetchAccounts();
+    return () => { active=false; };
+  }, [isOpen, accountAttempt]);
 
   useEffect(() => {
     if (!isOpen || !workspaceMotion || !canAssignCampaign) return;
@@ -185,6 +197,13 @@ const ContactForm = ({
     return () => cancelAnimationFrame(frame);
   }, [isOpen,workspaceMotion,focusCampaign,campaignLoading]);
 
+  useLayoutEffect(()=>{
+    if (!loading && repeatFocus.current) {
+      repeatFocus.current=false;
+      document.getElementById("cw-edit-contact_firstname")?.focus();
+    }
+  },[loading,formData]);
+
   if (!isOpen) return null;
 
   const handleChange = (e) => {
@@ -197,6 +216,7 @@ const ContactForm = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitLock.current || loading || closing || (workspaceMotion && focusCampaign && (campaignLoading || campaignError))) return;
+    const repeat = isCreate && e.nativeEvent.submitter?.value === "repeat";
     submitLock.current=true;
     setLoading(true);
     setError("");
@@ -223,7 +243,7 @@ const ContactForm = ({
 
       if (Object.keys(newErrors).length > 0) {
         setFieldErrors(newErrors);
-        if(workspaceMotion)requestAnimationFrame(()=>document.getElementById("cw-edit-"+Object.keys(newErrors)[0])?.focus());
+        if(workspaceMotion || isCreate)requestAnimationFrame(()=>document.getElementById("cw-edit-"+Object.keys(newErrors)[0])?.focus());
         else if (newErrors.contact_firstname || newErrors.contact_lastname) toast.error("First and Last name are required.");
         else if (newErrors.contact_professional_email) toast.error("Please enter a valid email address.");
         setLoading(false);
@@ -231,7 +251,7 @@ const ContactForm = ({
       }
 
       let account_fk = formData.contact_account_fk;
-      if (account_fk && !account_fk.includes("-")) {
+      if (!isCreate && account_fk && !account_fk.includes("-")) {
         const found = accounts.find((a) => a.name === account_fk);
         if (found) account_fk = found.id;
       }
@@ -266,8 +286,18 @@ const ContactForm = ({
           workspaceMotion ? {id:"cw-contact-edit",duration:2500} : undefined,
         );
         setFieldErrors({});
-        onSuccess();
-        close();
+        if (repeat) {
+          const nextDraft = newContactDraft(defaultFormData,defaultAccountId);
+          initialDraft.current=JSON.stringify(nextDraft);
+          repeatFocus.current=true;
+          setFormData(nextDraft);
+          setAccountQuery("");
+          // The parent refreshes the list/account, but must not dismiss this composer.
+          onSuccess({keepOpen:true});
+        } else {
+          onSuccess();
+          close();
+        }
       } else {
         if (!workspaceMotion) toast.error(
           response.message ||
@@ -286,7 +316,7 @@ const ContactForm = ({
     }
   };
 
-  const headerActions = workspaceMotion ? <div className="cw-contact-owner"><span>Owner:</span><strong>{ownerName}</strong></div> : (
+  const headerActions = isCreate ? <p>Owner: {ownerName}</p> : workspaceMotion ? <div className="cw-contact-owner"><span>Owner:</span><strong>{ownerName}</strong></div> : (
     <div className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-lg shadow-sm">
       <div className="bg-blue-100 p-1 rounded-full text-blue-600">
         <User size={14} />
@@ -303,8 +333,8 @@ const ContactForm = ({
       <Button
         type="button"
         variant="secondary"
-        onClick={close}
-        disabled={workspaceMotion && (loading||closing)}
+        onClick={isCreate ? requestClose : close}
+        disabled={(workspaceMotion || isCreate) && (loading||closing)}
         className="text-vsph-navy hover:bg-vsph-grey"
       >
         Cancel
@@ -317,17 +347,50 @@ const ContactForm = ({
         className="min-w-[120px]"
       >
         {loading ? <Loader2 size={16} className="animate-spin mr-2" /> : null}
-        {loading ? "Saving..." : "Save Contact"}
+        {loading ? "Saving..." : isCreate ? "Create contact" : "Save Contact"}
       </Button>
+      {isCreate && <Button type="submit" form="add-contact-form" name="creation-intent" value="repeat"
+        variant="ghost" disabled={loading||closing} className="creation-repeat">Save and add another</Button>}
     </>
   );
 
+  const Surface = isCreate ? CreationSurface : Modal;
+  const Fields = isCreate ? "fieldset" : Fragment;
+  const AdvancedLayout = isCreate ? "div" : Fragment;
+  const sectionProps = id => isCreate ? {id:"creation-section-"+id,tabIndex:-1} : {};
+  const accountOptions = contactAccountOptions(accounts,accountQuery,formData.contact_account_fk);
+  const createAccountField = () => <div className="creation-field">
+    <label htmlFor="creation-account-search">Find account</label>
+    <input id="creation-account-search" type="search" placeholder="Filter available companies" value={accountQuery} onChange={e=>setAccountQuery(e.target.value)} />
+    <label htmlFor="creation-contact-account">Linked account</label>
+    <select id="creation-contact-account" value={formData.contact_account_fk} onChange={e=>setFormData(prev=>({...prev,contact_account_fk:e.target.value}))}>
+      <option value="">Not linked</option>
+      {accountOptions.map(a=><option key={a.id} value={a.id}>{a.name}{accounts.filter(other=>other.name===a.name).length>1?" ("+a.id+")":""}</option>)}
+    </select>
+    {accountLookup.state==="loading" && <span role="status" className="creation-help">Loading available accounts…</span>}
+    {accountLookup.state==="error" && <div className="creation-lookup-error"><span role="status">Accounts unavailable. You can still create an unlinked contact.</span><button type="button" onClick={()=>{setAccountLookup({state:"loading",message:""});setAccountAttempt(v=>v+1);}}>Retry accounts</button></div>}
+    {accountLookup.state==="ready" && <span className="creation-help">{accountOptions.length===0?"No matching accounts.":"Search within the first "+accounts.length+" available accounts."}</span>}
+  </div>;
+  const quickField = (name, label, type = "text", placeholder = "") => {
+    const invalid = !!fieldErrors[name];
+    const id = "cw-edit-" + name;
+    const message = name === "contact_firstname" ? "Enter a first name." : name === "contact_lastname" ? "Enter a last name." : "Enter a valid email address.";
+    return <div className="creation-field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} name={name} type={type} value={formData[name]} onChange={handleChange} placeholder={placeholder}
+        data-creation-initial-focus={name === "contact_firstname" ? "" : undefined}
+        aria-required={name === "contact_firstname" || name === "contact_lastname" ? true : undefined}
+        aria-invalid={invalid} aria-describedby={invalid ? id+"-error" : undefined}/>
+      {invalid && <p id={id+"-error"} role="alert">{message}</p>}
+    </div>;
+  };
   return (
-    <Modal
+    <Surface
       isOpen={isOpen}
-      onClose={close}
+      expanded={expanded}
+      onClose={isCreate ? requestClose : close}
       closing={closing}
-      title={focusCampaign ? "Assign campaign" : contactToEdit ? (workspaceMotion?"Edit contact":"Edit Contact") : "Add New Contact"}
+      title={focusCampaign ? "Assign campaign" : contactToEdit ? (workspaceMotion?"Edit contact":"Edit Contact") : "New contact"}
       workspaceMotion={workspaceMotion}
       busy={loading}
       widthClass="w-[75vw] max-w-5xl"
@@ -341,10 +404,26 @@ const ContactForm = ({
           </div>
         )}
 
-        <div className={workspaceMotion?"space-y-6 cw-contact-edit-fields":"space-y-6 p-6"}>
+        <Fields {...(isCreate ? {disabled:loading,inert:loading||undefined,className:"contents"} : {})}>
+        {isCreate && !expanded ? <div className="creation-quick-fields">
+          <div className="creation-field-row">
+            {quickField("contact_firstname","First name *","text","First name")}
+            {quickField("contact_lastname","Last name *","text","Last name")}
+          </div>
+          {quickField("contact_designation","Designation","text","Job designation")}
+          {createAccountField()}
+          {quickField("contact_professional_email","Work email","email","name@company.com")}
+          {quickField("contact_mobile","Mobile number","tel","Phone number")}
+          {quickField("contact_profile_link","LinkedIn profile","url","linkedin.com/in/…")}
+          <button type="button" className="creation-mode" data-creation-mode-focus disabled={loading} onClick={()=>setExpanded(true)}>Additional details <ChevronRight size={16} aria-hidden="true"/></button>
+        </div> : <>
+        {isCreate && <div className="creation-expanded-top"><button type="button" className="creation-mode" data-creation-mode-focus disabled={loading} onClick={()=>setExpanded(false)}>Quick view</button></div>}
+        <AdvancedLayout {...(isCreate?{className:"creation-advanced-layout"}:{})}>
+        {isCreate&&<ContactCreationNavigation/>}
+        <div className={workspaceMotion?"space-y-6 cw-contact-edit-fields":isCreate?"creation-advanced-fields":"space-y-6 p-6"}>
           {/* Section 1: Basic Info */}
           <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-            <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+            <h3 {...sectionProps("basic")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
               {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-core-blue rounded-full"></span>}
               Basic Information
             </h3>
@@ -372,13 +451,13 @@ const ContactForm = ({
                 </label>
                 <input
                   type="text"
-                  name="contact_firstname" id="cw-edit-contact_firstname" aria-invalid={!!fieldErrors.contact_firstname} aria-describedby={workspaceMotion&&fieldErrors.contact_firstname?"cw-error-contact_firstname":undefined}
+                  name="contact_firstname" id="cw-edit-contact_firstname" aria-invalid={!!fieldErrors.contact_firstname} aria-describedby={(workspaceMotion||isCreate)&&fieldErrors.contact_firstname?"cw-error-contact_firstname":undefined}
                   value={formData.contact_firstname}
                   onChange={handleChange}
                   className={getInputClass("contact_firstname")}
                   placeholder="First Name"
                 />
-                {workspaceMotion&&fieldErrors.contact_firstname&&<p id="cw-error-contact_firstname" role="alert" className="cw-contact-field-error">Enter a first name.</p>}
+                {(workspaceMotion||isCreate)&&fieldErrors.contact_firstname&&<p id="cw-error-contact_firstname" role="alert" className="cw-contact-field-error">Enter a first name.</p>}
               </div>
               <div>
                 <label htmlFor="cw-edit-contact_middlename" className="block text-xs font-semibold text-slate-600 uppercase mb-1">
@@ -399,13 +478,13 @@ const ContactForm = ({
                 </label>
                 <input
                   type="text"
-                  name="contact_lastname" id="cw-edit-contact_lastname" aria-invalid={!!fieldErrors.contact_lastname} aria-describedby={workspaceMotion&&fieldErrors.contact_lastname?"cw-error-contact_lastname":undefined}
+                  name="contact_lastname" id="cw-edit-contact_lastname" aria-invalid={!!fieldErrors.contact_lastname} aria-describedby={(workspaceMotion||isCreate)&&fieldErrors.contact_lastname?"cw-error-contact_lastname":undefined}
                   value={formData.contact_lastname}
                   onChange={handleChange}
                   className={getInputClass("contact_lastname")}
                   placeholder="Last Name"
                 />
-                {workspaceMotion&&fieldErrors.contact_lastname&&<p id="cw-error-contact_lastname" role="alert" className="cw-contact-field-error">Enter a last name.</p>}
+                {(workspaceMotion||isCreate)&&fieldErrors.contact_lastname&&<p id="cw-error-contact_lastname" role="alert" className="cw-contact-field-error">Enter a last name.</p>}
               </div>
             </div>
             <div className="grid grid-cols-4 gap-4 mb-4">
@@ -507,7 +586,7 @@ const ContactForm = ({
 
           {/* Section 2: Contact Details */}
           <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-            <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+            <h3 {...sectionProps("contact")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
               {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-navy rounded-full"></span>}
               Contact Details
             </h3>
@@ -518,13 +597,13 @@ const ContactForm = ({
                 </label>
                 <input
                   type="email"
-                  name="contact_professional_email" id="cw-edit-contact_professional_email" aria-invalid={!!fieldErrors.contact_professional_email} aria-describedby={workspaceMotion&&fieldErrors.contact_professional_email?"cw-error-contact_professional_email":undefined}
+                  name="contact_professional_email" id="cw-edit-contact_professional_email" aria-invalid={!!fieldErrors.contact_professional_email} aria-describedby={(workspaceMotion||isCreate)&&fieldErrors.contact_professional_email?"cw-error-contact_professional_email":undefined}
                   value={formData.contact_professional_email}
                   onChange={handleChange}
                   className={getInputClass("contact_professional_email")}
                   placeholder="Work Email"
                 />
-                {workspaceMotion&&fieldErrors.contact_professional_email&&<p id="cw-error-contact_professional_email" role="alert" className="cw-contact-field-error">Enter a valid email address.</p>}
+                {(workspaceMotion||isCreate)&&fieldErrors.contact_professional_email&&<p id="cw-error-contact_professional_email" role="alert" className="cw-contact-field-error">Enter a valid email address.</p>}
               </div>
               <div>
                 <label htmlFor="cw-edit-contact_personal_email" className="block text-xs font-semibold text-slate-600 uppercase mb-1">
@@ -641,12 +720,13 @@ const ContactForm = ({
 
           {/* Section 3: Relations */}
           <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-            <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+            <h3 {...sectionProps("relations")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
               {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-core-blue rounded-full"></span>}
               Relations
             </h3>
             <div className="grid grid-cols-2 gap-4 mb-4">
               <div>
+                {isCreate ? createAccountField() : <>
                 <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
                   Linked account
                 </label>
@@ -666,6 +746,7 @@ const ContactForm = ({
                   workspaceMotion={workspaceMotion} controlId="cw-edit-select-account" label="Linked Account"
                   placeholder="Select Account"
                 />
+                </>}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
@@ -677,7 +758,7 @@ const ContactForm = ({
                   onChange={(val) =>
                     setFormData({ ...formData, contact_industry_fk: val })
                   }
-                  workspaceMotion={workspaceMotion} controlId="cw-edit-select-industry" label="Industry"
+                  workspaceMotion={workspaceMotion||isCreate} controlId="cw-edit-select-industry" label="Industry"
                   placeholder="Select Industry"
                 />
               </div>
@@ -693,7 +774,7 @@ const ContactForm = ({
                   onChange={(val) =>
                     setFormData({ ...formData, contact_project_fk: val })
                   }
-                  workspaceMotion={workspaceMotion} controlId="cw-edit-select-project" label="Project"
+                  workspaceMotion={workspaceMotion||isCreate} controlId="cw-edit-select-project" label="Project"
                   placeholder="Select Project"
                 />
               </div>
@@ -715,7 +796,7 @@ const ContactForm = ({
                   onChange={(val) =>
                     setFormData({ ...formData, contact_campaign_fk: val })
                   }
-                  workspaceMotion={workspaceMotion} controlId="cw-edit-select-campaign" label="Campaign"
+                  workspaceMotion={workspaceMotion||isCreate} controlId="cw-edit-select-campaign" label="Campaign"
                   placeholder="Select Campaign"
                 />}
               </div>
@@ -724,17 +805,17 @@ const ContactForm = ({
 
           {/* Section 4: Status & Segmentation */}
           <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-            <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+            <h3 {...sectionProps("status")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
               {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-navy rounded-full"></span>}
               Status & Segmentation
             </h3>
             <div className="grid grid-cols-3 gap-4 mb-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
+                <label htmlFor="cw-edit-contact_call_status" className="block text-xs font-semibold text-slate-600 uppercase mb-1">
                   Call status
                 </label>
                 <select
-                  name="contact_call_status"
+                  name="contact_call_status" id="cw-edit-contact_call_status"
                   value={formData.contact_call_status}
                   onChange={handleChange}
                   className={getInputClass("contact_call_status") + " bg-white"}
@@ -848,7 +929,7 @@ const ContactForm = ({
 
           {/* Section 5: Logistics & Location */}
           <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-            <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+            <h3 {...sectionProps("logistics")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
               {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-navy rounded-full"></span>}
               Logistics & Location
             </h3>
@@ -979,7 +1060,7 @@ const ContactForm = ({
           {/* Section 6: Addresses */}
           <div className={`grid grid-cols-2 gap-6 ${workspaceMotion?"cw-contact-address-grid":""}`}>
             <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-              <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+              <h3 {...sectionProps("billing")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
                 {!workspaceMotion&&<span className="w-1.5 h-4 bg-vsph-navy rounded-full"></span>}
                 Billing Address
               </h3>
@@ -1057,7 +1138,7 @@ const ContactForm = ({
             </div>
 
             <div className={workspaceMotion?"cw-contact-section":"bg-vsph-grey p-5 rounded-lg border border-slate-200"}>
-              <h3 className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+              <h3 {...sectionProps("shipping")} className="text-sm font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
                 {!workspaceMotion&&<span className="w-1.5 h-4 bg-emerald-500 rounded-full"></span>}
                 Shipping Address
               </h3>
@@ -1135,8 +1216,11 @@ const ContactForm = ({
             </div>
           </div>
         </div>
+        {isCreate&&<ContactCreationOverview draft={formData} accounts={accounts}/>}
+        </AdvancedLayout></>}
+        </Fields>
       </form>
-    </Modal>
+    </Surface>
   );
 };
 

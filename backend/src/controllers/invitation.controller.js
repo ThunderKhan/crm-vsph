@@ -6,12 +6,15 @@ import {
   acceptInvitation,
 } from "../services/invitation.service.js";
 import { sendInvitationEmail } from "../services/email.service.js";
-import { authMiddleware } from "../middleware/auth.middleware.js";
+import { prisma } from "../lib/prisma.js";
+import { isClientRole, isEmail } from "../lib/onboarding.logic.js";
+import { getOrgRole } from "../lib/roles.js";
+import { invitationTargetError } from "../lib/employeeSecurity.js";
 
 export const create = async (req, res) => {
   try {
     const { email, role = "ADMIN" } = req.body || {};
-    if (!email) {
+    if (!isEmail(email)) {
       return res.status(400).json({ success: false, message: "Email is required." });
     }
 
@@ -20,7 +23,14 @@ export const create = async (req, res) => {
       return res.status(400).json({ success: false, message: "No tenant context." });
     }
 
-    const { invitation, token, reused } = await createInvitation({
+    if (!isClientRole(role)) return res.status(400).json({success:false,message:"Invalid client role."});
+    const owner = getOrgRole(req.user) === "ORG_SUPER_ADMIN";
+    if (role === "ADMIN" && !owner) return res.status(403).json({success:false,message:"Only the organization owner may invite administrators."});
+    const existing = await prisma.user.findUnique({where:{user_email:email.trim().toLowerCase()}});
+    if (existing?.user_role === "ADMIN" && !owner) return res.status(403).json({success:false,message:"Only the organization owner may manage administrators."});
+    const targetError = invitationTargetError(existing,tenantFk,role,{requireMatchingRole:true});
+    if (targetError) return res.status(409).json({success:false,message:targetError});
+    const { token } = await createInvitation({
       tenantFk,
       email,
       role,
@@ -50,7 +60,8 @@ export const create = async (req, res) => {
       data: { email, role },
     });
   } catch (error) {
-    console.error("Create invitation failed:", error);
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error("Create invitation failed:", error.code || "write-error");
     return res.status(500).json({ success: false, message: "Could not send invitation." });
   }
 };
@@ -64,11 +75,20 @@ export const reissue = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invitation ID is required." });
     }
 
-    const { invitation, token } = await reissueInvitation({ invitationId, tenantFk });
-    if (!invitation) {
+    const prior = await prisma.invitation.findFirst({where:{invitation_id:invitationId,tenant_fk:tenantFk}});
+    if (!prior) return res.status(404).json({success:false,message:"Invitation not found."});
+    if (!isClientRole(prior.invitation_role)) return res.status(400).json({success:false,message:"Invalid client role."});
+    const owner = getOrgRole(req.user) === "ORG_SUPER_ADMIN";
+    const existing = await prisma.user.findUnique({where:{user_email:prior.invitation_email}});
+    if (!owner && (prior.invitation_role === "ADMIN" || existing?.user_role === "ADMIN")) return res.status(403).json({success:false,message:"Only the organization owner may manage administrators."});
+    const targetError = invitationTargetError(existing,tenantFk,prior.invitation_role,{requireMatchingRole:true});
+    if (targetError || prior.invitation_status === "ACCEPTED" || prior.invitation_status === "REVOKED") return res.status(409).json({success:false,message:targetError || "Invitation cannot be reissued."});
+    const result = await reissueInvitation({ invitationId, tenantFk, invitedBy:req.user.id });
+    if (!result) {
       return res.status(404).json({ success: false, message: "Invitation not found." });
     }
 
+    const { invitation, token } = result;
     const inviteUrl = inviteUrlFor(token);
     await sendInvitationEmail({
       to: invitation.invitation_email,
@@ -82,7 +102,8 @@ export const reissue = async (req, res) => {
       message: "Invitation resent.",
     });
   } catch (error) {
-    console.error("Reissue invitation failed:", error);
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error("Reissue invitation failed:", error.code || "write-error");
     return res.status(500).json({ success: false, message: "Could not resend invitation." });
   }
 };

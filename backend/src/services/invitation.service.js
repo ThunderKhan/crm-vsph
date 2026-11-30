@@ -1,4 +1,6 @@
 import { prisma } from "../lib/prisma.js";
+import { invitationTargetError } from "../lib/employeeSecurity.js";
+import { withMembership, membershipError, requireInvitationIssuer } from "../lib/membershipWrites.js";
 import { hashPassword } from "../lib/passwords.js";
 import {
   buildInviteUrl,
@@ -20,36 +22,33 @@ export const inviteBaseUrl = () =>
  * Creates (or reuses) an invitation for an email inside a tenant.
  * Only the hash is stored; the raw token is returned once for delivery.
  */
-export const createInvitation = async ({
+async function createInvitationLocked({
   tenantFk,
   email,
   role = "ADMIN",
   source = "tenant_admin",
   invitedBy = null,
   reusePending = true,
-  tx = prisma,
-}) => {
+  tx,
+}) {
   const normalizedEmail = String(email).trim().toLowerCase();
-  const pending = await tx.invitation.findFirst({
-    where: {
-      tenant_fk: tenantFk,
-      invitation_email: normalizedEmail,
-      invitation_status: "PENDING",
-    },
-    orderBy: { created_at: "desc" },
+  if (source !== "central_provisioning") {
+    await requireInvitationIssuer(tx, tenantFk, invitedBy, role);
+    const existing = await tx.user.findUnique({ where: { user_email: normalizedEmail } });
+    const error = invitationTargetError(existing, tenantFk, role, { requireMatchingRole: true });
+    if (error) throw membershipError(409, error);
+  }
+  const pendingWhere = { tenant_fk: tenantFk, invitation_email: normalizedEmail, invitation_status: "PENDING" };
+  const pending = await tx.invitation.findFirst({ where: pendingWhere, orderBy: [{ created_at: "desc" }, { invitation_id: "desc" }] });
+  const reuse = pending && isInvitationUsable(pending) && reusePending &&
+    pending.invitation_role === role && pending.invitation_source === source && pending.invited_by === invitedBy;
+
+  // Retire all superseded pending tokens, including any historical duplicates.
+  await tx.invitation.updateMany({
+    where: { ...pendingWhere, ...(reuse ? { invitation_id: { not: pending.invitation_id } } : {}) },
+    data: { invitation_status: "EXPIRED" },
   });
-
-  if (pending && isInvitationUsable(pending) && reusePending) {
-    return { invitation: pending, token: null, reused: true };
-  }
-
-  if (pending) {
-    // Expired or deliberately reissued: retire the old token.
-    await tx.invitation.update({
-      where: { invitation_id: pending.invitation_id },
-      data: { invitation_status: "EXPIRED" },
-    });
-  }
+  if (reuse) return { invitation: pending, token: null, reused: true };
 
   const token = generateInvitationToken();
   const invitation = await tx.invitation.create({
@@ -65,7 +64,12 @@ export const createInvitation = async ({
   });
 
   return { invitation, token, reused: false };
-};
+}
+
+// Callers supplying a transaction must have acquired the membership lock first.
+export const createInvitation = ({ tx, ...options }) => tx
+  ? createInvitationLocked({ ...options, tx })
+  : withMembership(prisma, options.tenantFk, locked => createInvitationLocked({ ...options, tx: locked }));
 
 export const inviteUrlFor = (token) => buildInviteUrl(token, inviteBaseUrl());
 
@@ -99,9 +103,16 @@ export const acceptInvitation = async (rawToken, password) => {
   // Hash outside the transaction so the scrypt work does not hold a DB lock.
   const passwordHash = await hashPassword(password);
 
-  return prisma.$transaction(async (tx) => {
+  const tokenHash = hashInvitationToken(rawToken);
+  const located = await prisma.invitation.findUnique({
+    where: { invitation_token_hash: tokenHash },
+    select: { tenant_fk: true },
+  });
+  if (!located) throw membershipError(400, "This invitation link is invalid.");
+
+  return withMembership(prisma, located.tenant_fk, async (tx) => {
     const invitation = await tx.invitation.findUnique({
-      where: { invitation_token_hash: hashInvitationToken(rawToken) },
+      where: { invitation_token_hash: tokenHash },
     });
 
     if (!invitation) {
@@ -115,31 +126,33 @@ export const acceptInvitation = async (rawToken, password) => {
       throw err;
     }
     if (!isInvitationUsable(invitation)) {
-      await tx.invitation.update({
-        where: { invitation_id: invitation.invitation_id },
-        data: { invitation_status: "EXPIRED" },
-      });
       const err = new Error("This invitation has expired. Ask your administrator to resend it.");
       err.status = 400;
       throw err;
     }
 
+    // Old tokens must not bypass the current issuer authorization boundary.
+    if (invitation.invitation_source !== "central_provisioning") {
+      await requireInvitationIssuer(tx, invitation.tenant_fk, invitation.invited_by, invitation.invitation_role);
+    }
     const email = invitation.invitation_email;
     const existing = await tx.user.findUnique({ where: { user_email: email } });
 
-    if (existing) {
-      if (existing.user_role === "SUPER_ADMIN") {
-        const err = new Error("This email belongs to an internal account and cannot be invited.");
-        err.status = 409;
-        throw err;
-      }
-      if (existing.tenant_fk && existing.tenant_fk !== invitation.tenant_fk) {
-        // Never move an account between organizations.
-        const err = new Error("This email is already linked to another organization.");
-        err.status = 409;
-        throw err;
-      }
+    const targetError = invitationTargetError(existing, invitation.tenant_fk, invitation.invitation_role, {
+      requireMatchingRole:true,
+      allowPendingOwner:invitation.invitation_source==="central_provisioning",
+    });
+    if (targetError) {
+      const err = new Error(targetError);
+      err.status = 409;
+      throw err;
     }
+    // Claim the pending token before changing the account. Transaction rollback restores it on failure.
+    const claimed = await tx.invitation.updateMany({
+      where:{invitation_id:invitation.invitation_id,invitation_status:"PENDING",invitation_token_hash:hashInvitationToken(rawToken),invitation_expires_at:{gt:new Date()}},
+      data:{invitation_status:"ACCEPTED",invitation_accepted_at:new Date()},
+    });
+    if(claimed.count!==1){const err=new Error("This invitation has already been used or revoked.");err.status=400;throw err;}
 
     const becomesOwner =
       invitation.invitation_role === "ADMIN" &&
@@ -147,7 +160,7 @@ export const acceptInvitation = async (rawToken, password) => {
 
     const user = existing
       ? await tx.user.update({
-          where: { user_id: existing.user_id },
+          where: { user_id: existing.user_id, tenant_fk:existing.tenant_fk, user_password:existing.user_password, user_role:existing.user_role },
           data: {
             user_password: passwordHash,
             user_status: true,
@@ -168,34 +181,40 @@ export const acceptInvitation = async (rawToken, password) => {
           },
         });
 
-    await tx.invitation.update({
-      where: { invitation_id: invitation.invitation_id },
-      data: {
-        invitation_status: "ACCEPTED",
-        invitation_accepted_at: new Date(),
-      },
-    });
-
     return user;
   });
 };
 
 /** Reissues a pending/expired invitation without creating a duplicate row. */
-export const reissueInvitation = async ({ invitationId, tenantFk, tx = prisma }) => {
+async function reissueInvitationLocked({ invitationId, tenantFk, invitedBy, tx }) {
   const invitation = await tx.invitation.findFirst({
     where: { invitation_id: invitationId, tenant_fk: tenantFk },
   });
-  if (!invitation) return null;
+  if (!invitation || !["PENDING","EXPIRED"].includes(invitation.invitation_status)) return null;
+  if (invitation.invitation_source === "central_provisioning") throw membershipError(409, "Use central provisioning to replace this invitation.");
+  await requireInvitationIssuer(tx, tenantFk, invitedBy, invitation.invitation_role);
+  const existing = await tx.user.findUnique({ where: { user_email: invitation.invitation_email } });
+  const error = invitationTargetError(existing, tenantFk, invitation.invitation_role, { requireMatchingRole: true });
+  if (error) throw membershipError(409, error);
+  await tx.invitation.updateMany({
+    where: { tenant_fk: tenantFk, invitation_email: invitation.invitation_email, invitation_status: "PENDING", invitation_id: { not: invitationId } },
+    data: { invitation_status: "EXPIRED" },
+  });
 
   const token = generateInvitationToken();
   const updated = await tx.invitation.update({
-    where: { invitation_id: invitation.invitation_id },
+    where: { invitation_id: invitation.invitation_id, tenant_fk:tenantFk, invitation_token_hash:invitation.invitation_token_hash, invitation_status:{in:["PENDING","EXPIRED"]} },
     data: {
       invitation_token_hash: hashInvitationToken(token),
       invitation_status: "PENDING",
       invitation_expires_at: invitationExpiry(),
       invitation_accepted_at: null,
+      ...(invitedBy!==undefined?{invited_by:invitedBy}:{}),
     },
   });
   return { invitation: updated, token };
-};
+}
+
+export const reissueInvitation = ({ tx, ...options }) => tx
+  ? reissueInvitationLocked({ ...options, tx })
+  : withMembership(prisma, options.tenantFk, locked => reissueInvitationLocked({ ...options, tx: locked }));

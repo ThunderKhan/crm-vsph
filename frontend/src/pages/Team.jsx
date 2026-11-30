@@ -5,8 +5,10 @@ import {
 import Button from '../components/ui/Button'
 import InviteEmployeeModal from '../components/modals/InviteEmployeeModal'
 import EmployeeAccessModal from '../components/modals/EmployeeAccessModal'
-import { moduleLabel, currentOrgRole, orgRoleLabel, userRoleLabel } from '../utils/modules'
+import { moduleLabel, currentOrgRole, userRoleLabel } from '../utils/modules'
 import { api } from '../utils/api'
+import { readSessionValue } from '../utils/session.js'
+import { mayManageEmployee } from '../components/team/accessDraft.js'
 import toast from 'react-hot-toast'
 
 const EMPLOYEE_ROLES = ['USER', 'SALES', 'DATA', 'PRODUCTION', 'SPONSORSHIP', 'OPERATION']
@@ -15,7 +17,7 @@ const roleLabel = (employee) =>
   employee.user_is_tenant_owner ? 'Organization Super Admin' : userRoleLabel(employee.user_role)
 
 const Team = () => {
-  const currentUserId = localStorage.getItem('vsph_user_id')
+  const currentUserId = readSessionValue('vsph_user_id')
   const isOwner = currentOrgRole() === 'ORG_SUPER_ADMIN'
   const canManage = ['ORG_ADMIN', 'ORG_SUPER_ADMIN'].includes(currentOrgRole())
   const ROLES = isOwner ? OWNER_ROLES : EMPLOYEE_ROLES
@@ -51,6 +53,14 @@ const Team = () => {
     if (canManage) fetchEmployees()
   }, [canManage])
 
+  // The PATCH response contains authoritative grants. Update the row before
+  // closing the editor, so immediate reopening never captures the old grants.
+  const applySavedAccess = (updated) => {
+    if (!updated?.user_id) return;
+    setEmployees(previous => previous.map(employee => employee.user_id === updated.user_id
+      ? { ...employee, ...updated } : employee));
+  };
+
   const updateEmployee = async (employee, patch) => {
     setBusyId(employee.user_id)
     try {
@@ -71,6 +81,7 @@ const Team = () => {
       const res = await api.post(`/api/organization/employees/${employee.user_id}/resend-invite`, {})
       if (!res.success) throw new Error(res.message || 'Could not resend invitation')
       if (res.data?.devInvitationUrl) setDevLink(res.data.devInvitationUrl)
+      if (res.warnings?.length) toast.error(res.warnings.join(' '))
       toast.success('Invitation resent')
       fetchEmployees()
     } catch (err) {
@@ -274,8 +285,9 @@ const Team = () => {
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-2">
                             <span className="text-xs text-slate-600">{accessLabel(employee)}</span>
-                            {!employee.user_is_tenant_owner && (
+                            {mayManageEmployee(currentOrgRole(),employee) && (
                               <button
+                                aria-label={'Manage access for '+employee.user_name}
                                 onClick={() => setAccessFor(employee)}
                                 className="text-[11px] font-semibold text-vsph-core-blue hover:underline"
                               >
@@ -301,7 +313,7 @@ const Team = () => {
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex items-center justify-end gap-1.5">
-                            {pending && (
+                            {pending && mayManageEmployee(currentOrgRole(),employee) && (
                               <button
                                 onClick={() => resend(employee)}
                                 disabled={busy}
@@ -356,7 +368,7 @@ const Team = () => {
           isOpen
           employee={accessFor}
           onClose={() => setAccessFor(null)}
-          onSaved={fetchEmployees}
+          onSaved={applySavedAccess}
         />
       )}
     </div>

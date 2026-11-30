@@ -267,3 +267,117 @@ test("temporary email preview failure is one-shot and independent of write failu
   assert.equal((await s.request("POST","/api/emails/send",draft)).success,false);
   assert.equal((await s.request("POST","/api/emails/send",draft)).success,true);
 });
+
+test("account detail fixture refreshes only contacts linked to the requested account",async()=>{
+  const s=make(), path="/api/accounts/preview-account-meridian";
+  const before=(await s.request("GET",path)).data.account_contacts.length;
+  const linked=await s.request("POST","/api/contacts",{contact_firstname:"Context",contact_lastname:"One",contact_account_fk:"preview-account-meridian"});
+  const unlinked=await s.request("POST","/api/contacts",{contact_firstname:"Other",contact_lastname:"Contact"});
+  assert.equal(linked.success,true);
+  assert.equal(unlinked.success,true);
+  const after=(await s.request("GET",path)).data.account_contacts;
+  assert.equal(after.length,before+1);
+  assert.ok(after.some(c=>c.contact_firstname==="Context"));
+  assert.ok(!after.some(c=>c.contact_firstname==="Other"));
+  assert.equal((await s.request("GET","/api/accounts/not-in-preview")).success,false);
+});
+
+test("opt-in account fixture creates and updates accounts and preserves addresses",async()=>{
+  const s=createContactPreviewStore({accountPreview:true});s.setDelay(0);
+  const created=await s.request("POST","/api/accounts",{account_name:"Synthetic company",account_type:"Prospect",billing_city:"Delhi",shipping_city:"Delhi"});
+  assert.equal(created.success,true);
+  const id=created.data.account_id;
+  assert.equal((await s.request("GET","/api/accounts/"+id)).data.account_billing_address[0].billing_city,"Delhi");
+  await s.request("PUT","/api/accounts/"+id,{shipping_city:"Mumbai"});
+  assert.equal((await s.request("GET","/api/accounts/"+id)).data.account_shipping_address[0].shipping_city,"Mumbai");
+  assert.equal((await s.request("GET","/api/accounts?search=Synthetic")).data.length,1);
+  assert.equal((await make().request("POST","/api/accounts",{account_name:"Denied outside opted preview"})).success,false);
+});
+
+test("opt-in opportunity fixture validates writes and refreshes linked account",async()=>{
+  const s=createContactPreviewStore({opportunityPreview:true});s.setDelay(0);
+  const payload={opportunity_name:"Synthetic deal",opportunity_owner_fk:"preview-user",opportunity_account_fk:"preview-account-meridian",opportunity_close_date:"2027-01-15",opportunity_value:"5.25",opportunity_currency:"INR"};
+  assert.equal((await s.request("POST","/api/opportunities",{...payload,opportunity_value:"-1"})).success,false);
+  const created=await s.request("POST","/api/opportunities",payload);
+  assert.equal(created.success,true);
+  assert.equal((await s.request("GET","/api/accounts/preview-account-meridian")).data.opportunities.length,1);
+  await s.request("PUT","/api/opportunities/"+created.data.opportunity_id,{opportunity_next_step:"Proposal"});
+  assert.equal((await s.request("GET","/api/opportunities")).data[0].opportunity_next_step,"Proposal");
+  assert.equal((await make().request("POST","/api/opportunities",payload)).success,false);
+});
+
+test("opt-in project preview preserves nullable fields and updates existing records",async()=>{
+  const s=createContactPreviewStore({projectPreview:true});s.setDelay(0);
+  assert.deepEqual((await s.request("GET","/api/projects/enums")).data.types,["INBOUND","OUTBOUND"]);
+  assert.equal((await s.request("POST","/api/projects",{project_location:""})).success,false);
+  const result=await s.request("POST","/api/projects",{project_location:"Delhi",project_name:"Synthetic project",project_type:null,project_date:null,project_is_active:"ACTIVE"});
+  assert.equal(result.success,true);
+  await s.request("PUT","/api/projects/"+result.data.project_id,{project_type:"OUTBOUND",project_is_active:"INACTIVE"});
+  const list=await s.request("GET","/api/projects?search=Synthetic");
+  assert.equal(list.data.length,1);
+  assert.equal(list.data[0].project_type,"OUTBOUND");
+  assert.equal(list.data[0].project_is_active,"INACTIVE");
+  assert.equal((await make().request("POST","/api/projects",{project_location:"Denied"})).success,false);
+});
+
+test("opt-in campaign fixture preserves owner and never simulates delivery",async()=>{
+  const s=createContactPreviewStore({campaignPreview:true});s.setDelay(0);
+  const created=await s.request("POST","/api/campaigns",{campaign_name:" Outreach ",campaign_user_fk:"preview-user-2"});
+  assert.equal(created.success,true);
+  const key=created.data.campaign_id;
+  assert.equal((await s.request("GET","/api/campaigns/"+key)).data.user.user_name,"Maya Rao");
+  await s.request("PUT","/api/campaigns/"+key,{campaign_name:"Renewal"});
+  assert.equal((await s.request("GET","/api/campaigns/"+key)).data.campaign_user_fk,"preview-user-2");
+  assert.equal((await s.request("POST","/api/campaigns/emails/send",{})).success,false);
+  assert.equal((await make().request("POST","/api/campaigns",{campaign_name:"Outside scope"})).success,false);
+});
+
+test("opt-in task preview validates assignment and records status/progress separately",async()=>{
+  const s=createContactPreviewStore({taskPreview:true});s.setDelay(0);
+  const payload={task_subject:"Standalone task",task_priority:"HIGH",task_due_date:"2027-01-15T12:15:00Z",task_user_fk:"preview-user-2",task_status:"TODO",task_progress:10};
+  assert.equal((await s.request("POST","/api/tasks",{...payload,task_user_fk:"preview-user"})).success,false);
+  const result=await s.request("POST","/api/tasks",payload);
+  assert.equal(result.success,true);
+  await s.request("PUT","/api/tasks/"+result.task_id,{task_progress:100});
+  const record=(await s.request("GET","/api/tasks/"+result.task_id)).data;
+  assert.equal(record.task_status,"TODO");assert.equal(record.task_progress,100);
+  assert.equal(record.task_due_date,payload.task_due_date);assert.equal(record.task_updates[0].new_progress,100);
+  const employee=createContactPreviewStore({taskPreview:true,taskPreviewEmployee:true});employee.setDelay(0);
+  assert.equal((await employee.request("POST","/api/tasks",payload)).success,false);
+  assert.equal((await employee.request("POST","/api/tasks",{task_subject:"Personal",task_priority:"NORMAL"})).success,true);
+});
+
+test("team preview denies protected targets and never creates a live invitation",async()=>{
+ const s=createContactPreviewStore({teamPreviewRole:"ORG_ADMIN"});s.setDelay(0);
+ const grants={modules:["TASKS"],permissions:{TASKS:["VIEW"]}};
+ assert.equal((await s.request("PATCH","/api/organization/employees/preview-peer",grants)).success,false);
+ assert.equal((await s.request("PATCH","/api/organization/employees/foreign-user",grants)).success,false);
+ const invitation={name:"Synthetic",email:"new@example.test",role:"ADMIN",department:"SALES",...grants};
+ assert.equal((await s.request("POST","/api/organization/employees/invite",invitation)).success,false);
+ const result=await s.request("POST","/api/organization/employees/invite",{...invitation,role:"USER"});
+ assert.equal(result.data.devInvitationUrl,"https://example.invalid/invite/preview-only");
+ const updated=await s.request("PATCH","/api/organization/employees/preview-user-2",grants);
+ assert.equal(updated.success,true);
+ assert.deepEqual(updated.data.moduleActions,grants.permissions);
+ const employees=(await s.request("GET","/api/organization/employees")).data;
+ assert.deepEqual(employees.find(e=>e.user_id==="preview-user-2").moduleActions,grants.permissions);
+ const employee=createContactPreviewStore({teamPreviewRole:"EMPLOYEE"});employee.setDelay(0);
+ assert.equal((await employee.request("GET","/api/organization/employees")).success,false);
+});
+
+test("platform preview denies organization admins and cross-tenant edits; never retains password",async()=>{
+ const restricted=createContactPreviewStore({platformPreviewRole:"ADMIN"});restricted.setDelay(0);
+ assert.equal((await restricted.request("GET","/api/tenants")).success,false);
+ assert.equal((await restricted.request("POST","/api/tenants",{tenant_name:"Denied",tenant_code:"DENIED"})).success,false);
+ const s=createContactPreviewStore({platformPreviewRole:"SUPER_ADMIN"});s.setDelay(0);
+ const payload={user_name:"Synthetic",user_email:"new@example.test",user_password:"synthetic-only",user_role:"USER",user_status:true};
+ assert.equal((await s.request("PUT","/api/tenants/preview-org-b/users/preview-support-user",payload)).success,false);
+ assert.equal((await s.request("POST","/api/tenants/preview-org-a/users",{...payload,user_role:"SUPER_ADMIN"})).success,false);
+ const created=await s.request("POST","/api/tenants/preview-org-a/users",payload);
+ assert.equal(created.success,true);assert.equal("user_password" in created.data,false);
+ const listed=await s.request("GET","/api/tenants/preview-org-a/users");
+ assert.equal(listed.data.some(u=>Object.hasOwn(u,"user_password")),false);
+ const organization=await s.request("POST","/api/tenants",{tenant_name:"Synthetic",tenant_code:"SYN",tenant_status:"INACTIVE"});
+ assert.equal(organization.data.tenant_status,"ACTIVE");
+ assert.equal(organization.data.tenant_entitlements[0].entitlement_status,"ACTIVE");
+});

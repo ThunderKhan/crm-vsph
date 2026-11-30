@@ -43,6 +43,27 @@ Branch `feat/accounts-redesign` from synchronized fork/upstream main `f59a9ff5c1
 
 [Integration audit](docs/accounts-list-release-audit.md): combined baseline CI passed; new hardening and full lint gate require fresh results, independent review and maintainer visual acceptance. No form changes, schema changes or deployment. Integrator must reconcile STATE.md with concurrent branch at integration.
 
+## CRM creation experience (new milestone)
+
+User approved CRM-wide adaptive creation/data-entry modernization and requested vertical tickets and implementation. Fork and upstream main verified identical at `f59a9ff5c10d73a7d230f1d9863e48e76d613a59`. Feature branch `feat/creation-experience`. [Specification and inventory](docs/creation-experience.md).
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-010](docs/tickets/CRM-010-contact-quick-create.md) | IN_REVIEW | Full 56 browser + 60 unit/fixture PASS at bae73e5; independent review pending |
+| [CRM-011](docs/tickets/CRM-011-contact-advanced-create.md) | IN_REVIEW | Full integrated rerun PASS at bae73e5; independent review pending |
+| [CRM-012](docs/tickets/CRM-012-account-create-edit.md) | IN_REVIEW | Local build/lint, account tests and full browser PASS at bae73e5; independent review pending |
+| [CRM-013](docs/tickets/CRM-013-opportunity-create-edit.md) | IN_REVIEW | Local build/lint, opportunity tests and full browser PASS at bae73e5; independent review pending |
+| [CRM-014](docs/tickets/CRM-014-project-create-edit.md) | IN_REVIEW | Project checks PASS at d731377; independent review pending |
+| [CRM-015](docs/tickets/CRM-015-campaign-create-edit.md) | IN_REVIEW | Campaign checks PASS; full browser 61/62 + contact rerun 5/5; root cause unconfirmed |
+| [CRM-016](docs/tickets/CRM-016-task-create-edit.md) | IN_REVIEW | Local build/lint, 3 task + 25 fixture + 3 focused browser PASS at 7f25af8; full regression pending |
+| [CRM-017](docs/tickets/CRM-017-activity-data-entry.md) | IN_REVIEW | Build/lint, helper 3/3 and focused browser 2/2 PASS at b565a99; full regression and independent review pending |
+| [CRM-018](docs/tickets/CRM-018-template-profile-data-entry.md) | IN_REVIEW | Build/lint, helper 3/3 and focused browser 3/3 PASS at b565a99; full regression and independent review pending |
+| [CRM-019](docs/tickets/CRM-019-employee-invitation-access.md) | IN_REVIEW | Local build/lint, helper 3/3, fixture 26/26, focused browser 3/3 PASS at 8043ec1; independent review pending |
+| [CRM-020](docs/tickets/CRM-020-platform-admin-forms.md) | IN_REVIEW | Local build, scoped lint, 115 frontend unit and 76 browser PASS at c8fe875; independent review pending |
+| [CRM-021](docs/tickets/CRM-021-creation-release-review.md) | BLOCKED | c8fe875: 277 passed, 6 DB skipped; merge current main a8ee8d4; combined regression and independent review pending |
+
+Connector-only checkout; GitHub DNS unavailable in local container. No PR/merge/deploy authorized. Existing ledger entries retained.
+
 ## Contact email preview (PR #12/#13 merged; fullscreen follow-up)
 
 - [CRM-009](docs/tickets/CRM-009-contact-email-preview.md) — IN_PROGRESS; approved vertical slice, shared contact email rendering and isolated recipient preview. Original base: `9ec46e9`; synchronized base: `49b0ed3` (PR #11).
@@ -157,3 +178,7 @@ Contact preview follow-up: existing development-only contact preview extended fo
 Developer-reported at 4983dfc: lint PASS, workspace 16/16 PASS, Vite build PASS (chunk warning), browser 21/21 PASS. User visually approved 3179771 preview and requested attachment microinteractions; implemented scoped CSS motion, accessible feedback, immediate removal, and a focused browser regression on same branch. Latest full checks, DB integration, independent review and actual email delivery remain unverified. No live send performed.
 
 At 43c827b developer reports scoped lint, 16/16 workspace, 14/14 preview, production build and 23/23 browser tests PASS; previous backend 64 pass/5 skip and motion 9/9 pass. User accepted preview. Both tickets IN_REVIEW; open upstream PR, await existing PR CI (isolated MySQL and locked build) and independent review. No live email or deployment performed.
+
+### Creation experience release corrective pass (CRM-021, 2026-11-30)
+
+Maintainer authorized the five review findings after local e6b0c3e verification (359 pass, 9 DB skips). Corrective source and regression tests address serialized invitations/membership writes, direct owner invariants, partial account/opportunity/project edits and dedicated CI. Focused Node 22.16.0 tests 14/14 passed on exact eight helper/test blobs at 5bef4f4; full corrective revision verification, isolated DB tests and independent human review pending. See docs/tickets/CRM-021-creation-release-review.md and docs/creation-release-audit.md. Dependency/TLS risks remain separate. No PR, merge or deployment authorized in this corrective pass.

@@ -214,7 +214,7 @@ const AccountDetailView = ({ isOpen, onClose, accountId, onEdit }) => {
                     </div>
                   )}
                   {activeTab === "Contacts" && canViewContacts && (
-                    <div className="p-0">
+                    <div role="region" aria-label="Account contacts" className="p-0">
                       {accountData.account_contacts?.length > 0 ? (
                         <div className="divide-y divide-slate-200">
                           {accountData.account_contacts.map(contact => (
@@ -247,7 +247,7 @@ const AccountDetailView = ({ isOpen, onClose, accountId, onEdit }) => {
                     </div>
                   )}
                   {activeTab === "Opportunities" && canViewOpportunities && (
-                    <div className="p-0">
+                    <div role="region" aria-label="Account opportunities" className="p-0">
                       {accountData.opportunities?.length > 0 ? (
                         <div className="divide-y divide-slate-200">
                           {accountData.opportunities.map(opportunity => (
@@ -348,8 +348,8 @@ const AccountDetailView = ({ isOpen, onClose, accountId, onEdit }) => {
         <AddContactModal
           isOpen={addContactOpen}
           onClose={() => setAddContactOpen(false)}
-          onSuccess={() => {
-            setAddContactOpen(false);
+          onSuccess={({keepOpen}={}) => {
+            if (!keepOpen) setAddContactOpen(false);
             // Refresh account data to show new contact
             api.get(`/api/accounts/${accountId}`).then((res) => {
               if (res.success) setAccountData(res.data);

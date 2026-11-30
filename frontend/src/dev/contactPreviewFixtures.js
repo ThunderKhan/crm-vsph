@@ -158,8 +158,8 @@ function populatedContacts() {
   return [...base,...additional];
 }
 
-export function createContactPreviewStore({ now = () => new Date().toISOString(), populatedList = false } = {}) {
-  let contacts, calls, tasks, entries, serial, failNext, failNextEmail, delay, generation;
+export function createContactPreviewStore({ now = () => new Date().toISOString(), populatedList = false, accountPreview = false, opportunityPreview = false, projectPreview = false, campaignPreview = false, taskPreview = false, taskPreviewEmployee = false, templatePreview = false, teamPreviewRole = null, platformPreviewRole = null } = {}) {
+  let contacts, calls, tasks, entries, serial, failNext, failNextEmail, delay, generation, accountWrites, opportunityWrites, projectWrites, campaignWrites, templateRecords, teamRecords, platformTenants, platformUsers;
   generation = 0;
   function reset() {
     contacts = copy(populatedList ? populatedContacts() : [full,sparse,long,reference]); calls = copy(seedCalls); tasks = copy(seedTasks); entries=[];
@@ -171,13 +171,56 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
         if(i%3!==2)tasks.push({task_id:"preview-list-task-"+i,task_contact_fk:contact.contact_id,task_user_fk:contact.contact_owner_fk,task_subject:"Follow up",task_status:i%4===3?"COMPLETED":"TODO",task_due_date:new Date(instant+(i%2?2:-1)*86400000).toISOString(),task_created_at:new Date(instant-86400000).toISOString(),task_updates:[]});
       }
     }
+    accountWrites = new Map();
+    opportunityWrites = new Map();
+    projectWrites = new Map();
+    campaignWrites = new Map();
+    templateRecords=[{email_template_id:"preview-template",name:"Follow-up",subject:"Hello {{contact_firstname}}",body_html:"<p>Hello</p>",body_text:"Hello",is_default:true}];
+    teamRecords=[{user_id:"preview-owner",user_name:"Preview Owner",user_email:"owner@example.test",user_role:"ADMIN",user_is_tenant_owner:true,user_status:true,modules:null},{...PREVIEW_USER,user_email:"admin@example.test",user_role:"ADMIN",user_status:true,modules:null},{user_id:"preview-peer",user_name:"Peer Admin",user_email:"peer@example.test",user_role:"ADMIN",user_status:false,modules:null,pendingInvitation:{invitation_id:"preview-peer-invite"}},{user_id:"preview-user-2",user_name:"Maya Rao",user_email:"maya@example.test",user_role:"USER",user_status:true,modules:["CONTACTS"],moduleActions:{CONTACTS:["VIEW"]}}];
+    platformTenants=[{tenant_id:"preview-org-a",tenant_name:"Support Alpha",tenant_code:"ALPHA",tenant_plan:"PROFESSIONAL",tenant_status:"ACTIVE",tenant_sync_status:"INTERNAL_MANUAL",tenant_entitlements:[{entitlement_status:"ACTIVE"}]},{tenant_id:"preview-org-b",tenant_name:"Support Beta",tenant_code:"BETA",tenant_plan:"CUSTOM",tenant_status:"INACTIVE",tenant_entitlements:[{entitlement_status:"SUSPENDED"}]}];
+    platformUsers=[{user_id:"preview-support-user",user_name:"Support Employee",user_email:"support@example.test",tenant_fk:"preview-org-a",user_role:"USER",user_department:"SALES",user_status:true,user_is_tenant_owner:false}];
     serial = 0; failNext = false; failNextEmail = false; delay = 250; generation++;
   }
   reset();
   const id = kind => "preview-"+kind+"-new-"+(++serial);
   const matches = (row, query) => [row.contact_firstname,row.contact_middlename,row.contact_lastname,row.contact_code,row.contact_professional_email,row.account?.account_name].filter(Boolean).join(" ").toLowerCase().includes(query);
   const contactById = key => contacts.find(c=>c.contact_id===key);
-  const availableAccounts = () => populatedList ? [account,...Array.from(new Map(populatedContacts().filter(c=>c.contact_account_fk&&c.contact_account_fk!==account.account_id).map(c=>[c.contact_account_fk,{account_id:c.contact_account_fk,account_name:c.account.account_name}])).values())] : [account];
+  const seedAccounts = () => populatedList ? [account,...Array.from(new Map(populatedContacts().filter(c=>c.contact_account_fk&&c.contact_account_fk!==account.account_id).map(c=>[c.contact_account_fk,{account_id:c.contact_account_fk,account_name:c.account.account_name}])).values())] : [account];
+  const availableAccounts = () => accountPreview ? [...accountWrites.values(),...seedAccounts().filter(a=>!accountWrites.has(a.account_id))] : seedAccounts();
+  const detailAccount = record => ({
+    account_code:"ACC-PREVIEW-001", account_created_at:"2026-11-24T12:00:00.000Z",
+    account_owner_fk:PREVIEW_USER.user_id, owner:PREVIEW_USER, opportunities:[], account_children:[],
+    account_billing_address:[], account_shipping_address:[], ...record,
+    account_contacts:contacts.filter(c=>c.contact_account_fk===record.account_id),
+  });
+  const previewOpportunities=()=>Array.from(opportunityWrites.values());
+  const availableCampaigns=()=>[...campaignWrites.values(),...campaigns.filter(c=>!campaignWrites.has(c.campaign_id)).map((c,i)=>({...c,campaign_user_fk:i===0?PREVIEW_USER.user_id:null,campaign_created_at:"2026-11-24T12:00:00.000Z"}))];
+  const campaignDetail=record=>{
+    const linked=contacts.filter(c=>c.contact_campaign_fk===record.campaign_id);
+    return {...record,user:previewUsers.find(u=>u.user_id===record.campaign_user_fk)||null,contacts:linked,opportunities:[],_count:{contacts:linked.length,opportunities:0}};
+  };
+  function materializeOpportunity(payload,previous={}){
+    const record={...previous,...payload};
+    const contact=contactById(record.opportunity_contact_fk);
+    return {...record,
+      opportunity_owner:previewUsers.find(u=>u.user_id===record.opportunity_owner_fk)||null,
+      opportunity_account:availableAccounts().find(a=>a.account_id===record.opportunity_account_fk)||null,
+      opportunity_contact:contact?{contact_firstname:contact.contact_firstname,contact_lastname:contact.contact_lastname}:null,
+      opportunity_close_date:new Date(record.opportunity_close_date).toISOString(),
+      opportunity_value:record.opportunity_value===""?null:record.opportunity_value,
+      opportunity_currency:record.opportunity_value===""||record.opportunity_value==null?null:record.opportunity_currency,
+    };
+  }
+  function materializeAccount(payload, previous={}) {
+    const fields=Object.fromEntries(Object.entries(payload).filter(([key])=>["account_name","account_type","account_phone","account_website","account_email","account_city","account_country","account_industry","account_employees_size","account_description","account_account_status","account_annual_revenue"].includes(key)));
+    const address=prefix=>{
+      const keys=["street","city","state","zip","country"].map(key=>prefix+"_"+key);
+      if(!keys.some(key=>Object.hasOwn(payload,key)))return previous["account_"+prefix+"_address"]||[];
+      return keys.some(key=>payload[key])?[Object.fromEntries(keys.map(key=>[key,payload[key]||""]))]:[];
+    };
+    return {...previous,...fields,account_billing_address:address("billing"),account_shipping_address:address("shipping"),
+      account_owner_fk:previous.account_owner_fk||PREVIEW_USER.user_id,owner:previous.owner||PREVIEW_USER};
+  }
   function materialize(payload, previous = {}) {
     // Restrict record fields to the editable contact payload; derive linked record objects separately.
     const fields = Object.fromEntries(Object.entries(payload).filter(([key]) => key.startsWith("contact_") && !["contact_id","contact_code","contact_owner","contact_campaign","contact_project","contact_industry","contact_account_billing_address","contact_account_shipping_address"].includes(key)));
@@ -206,7 +249,75 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
     const taskRoute = /^\/api\/tasks\/([^/]+)$/.exec(path);
     const task = taskRoute ? tasks.find(t=>t.task_id===decodeURIComponent(taskRoute[1])) : null;
     if (method!=="GET" && path!=="/api/emails/preview" && failNext) { failNext=false; return fail("Simulated preview failure. Your data was not changed."); }
+    if(platformPreviewRole&&(path==="/api/users"||path==="/api/tenants"||path.startsWith("/api/tenants/"))){
+      if(platformPreviewRole!=="SUPER_ADMIN")return fail("Superadmin access required.");
+      const tenantView=record=>({...record,_count:{tenant_users:platformUsers.filter(user=>user.tenant_fk===record.tenant_id).length,tenant_accounts:0,tenant_invitations:0}});
+      const userView=record=>({...record,tenant:platformTenants.find(t=>t.tenant_id===record.tenant_fk)});
+      if(method==="GET"&&path==="/api/users")return ok(platformUsers.map(userView));
+      if(method==="GET"&&path==="/api/tenants")return ok(platformTenants.map(tenantView));
+      const parts=path.split("/"),tenant=platformTenants.find(t=>t.tenant_id===parts[3]);
+      if(method==="POST"&&path==="/api/tenants"){
+        if(!String(payload.tenant_name||"").trim()||!String(payload.tenant_code||"").trim()||platformTenants.some(t=>t.tenant_code===payload.tenant_code))return fail("Invalid or duplicate organization.");
+        const record={tenant_id:id("support-org"),tenant_name:payload.tenant_name,tenant_code:payload.tenant_code,tenant_plan:payload.tenant_plan||"STARTER",tenant_status:"ACTIVE",tenant_sync_status:"INTERNAL_MANUAL",tenant_entitlements:[{entitlement_status:"ACTIVE"}]};
+        platformTenants.push(record);return ok(tenantView(record));
+      }
+      if(!tenant)return fail("Organization not found.");
+      if(parts.length===4){
+        if(method==="GET")return ok(tenantView(tenant));
+        if(method==="PUT"){
+          const fields=["tenant_name","tenant_code","tenant_plan","tenant_status"];
+          if(Object.keys(payload).some(key=>!fields.includes(key))||!["ACTIVE","INACTIVE"].includes(payload.tenant_status??tenant.tenant_status)||platformTenants.some(t=>t!==tenant&&t.tenant_code===payload.tenant_code))return fail("Invalid organization.");
+          Object.assign(tenant,payload);return ok(tenantView(tenant));
+        }
+      }
+      if(parts[4]==="users"){
+        if(method==="GET"&&parts.length===5)return ok(platformUsers.filter(u=>u.tenant_fk===tenant.tenant_id).map(userView));
+        const record=platformUsers.find(u=>u.user_id===parts[5]&&u.tenant_fk===tenant.tenant_id);
+        if(method==="PUT"&&!record)return fail("User not found for this client.");
+        if(method==="POST"||method==="PUT"){
+          if(!String(payload.user_name||"").trim()||!String(payload.user_email||"").includes("@")||!["ADMIN","SALES","DATA","PRODUCTION","SPONSORSHIP","OPERATION","USER"].includes(payload.user_role)||method==="POST"&&!payload.user_password||platformUsers.some(u=>u!==record&&u.user_email===payload.user_email))return fail("Invalid employee.");
+          const fields=Object.fromEntries(Object.entries(payload).filter(([key])=>["user_name","user_email","user_role","user_department","user_status"].includes(key)));
+          if(record){Object.assign(record,fields);return ok(userView(record));}
+          const created={...fields,user_id:id("support-user"),tenant_fk:tenant.tenant_id,user_is_tenant_owner:fields.user_role==="ADMIN"&&!platformUsers.some(u=>u.tenant_fk===tenant.tenant_id&&u.user_role==="ADMIN")};
+          platformUsers.push(created);return ok(userView(created));
+        }
+      }
+      return fail("Unsupported platform preview operation.");
+    }
+    if(teamPreviewRole&&path.startsWith("/api/organization/")){
+      const isOwner=teamPreviewRole==="ORG_SUPER_ADMIN";
+      if(!isOwner&&teamPreviewRole!=="ORG_ADMIN")return fail("Administrator access required.");
+      if(method==="GET"&&path==="/api/organization/employees")return ok(teamRecords);
+      const moduleCodes=["CONTACTS","ACCOUNTS","OPPORTUNITIES","PROJECTS","CAMPAIGNS","TASKS"],actions=["VIEW","CREATE","EDIT","DELETE"];
+      const validGrants=Array.isArray(payload.modules)&&payload.modules.every(code=>moduleCodes.includes(code)&&Array.isArray(payload.permissions?.[code])&&payload.permissions[code].every(action=>actions.includes(action)));
+      if(method==="POST"&&path==="/api/organization/employees/invite"){
+        if(!["USER","SALES","DATA","PRODUCTION","SPONSORSHIP","OPERATION",...(isOwner?["ADMIN"]:[])].includes(payload.role)||!validGrants)return fail("Invalid role or grants.");
+        const email=String(payload.email||"").trim().toLowerCase();
+        if(!email.includes("@")||teamRecords.some(record=>record.user_email===email))return fail("Invalid or existing email.");
+        const key=id("employee");
+        teamRecords.push({user_id:key,user_name:payload.name||email.split("@")[0],user_email:email,user_role:payload.role,user_department:payload.department,user_status:false,modules:payload.modules,moduleActions:payload.permissions,pendingInvitation:{invitation_id:id("invitation")}});
+        return {success:true,data:{userId:key,email,devInvitationUrl:"https://example.invalid/invite/preview-only"},warnings:[]};
+      }
+      const target=teamRecords.find(record=>record.user_id===path.split("/")[4]);
+      if(!target||target.user_is_tenant_owner||(!isOwner&&target.user_role==="ADMIN"))return fail("Employee access denied.");
+      if(method==="PATCH"&&validGrants&&Object.keys(payload).every(key=>["modules","permissions"].includes(key))){
+        target.modules=payload.modules;target.moduleActions=payload.permissions;return ok(target);
+      }
+      return fail("Unsupported team preview operation.");
+    }
+    if(teamPreviewRole&&method==="GET"&&path==="/api/dashboard/metrics")return ok({work:null});
+    if(templatePreview&&((method==="POST"&&path==="/api/email-templates")||(["PUT","DELETE"].includes(method)&&path.startsWith("/api/email-templates/")))){
+      const key=method==="POST"?id("template"):path.split("/").at(-1);
+      const previous=templateRecords.find(t=>t.email_template_id===key);
+      if(method!=="POST"&&!previous)return fail("Template not found.");
+      if(method==="DELETE"){templateRecords=templateRecords.filter(t=>t.email_template_id!==key);return ok(null);}
+      const record={...previous,email_template_id:key,name:String(payload.name||"").trim(),subject:String(payload.subject||"").trim(),body_html:String(payload.body_html||"").trim(),body_text:payload.body_text?String(payload.body_text).trim():null,is_default:Boolean(payload.is_default)};
+      if(!record.name||!record.subject||!record.body_html)return fail("Template fields required.");
+      if(record.is_default)templateRecords=templateRecords.map(t=>({...t,is_default:false}));
+      templateRecords=[record,...templateRecords.filter(t=>t.email_template_id!==key)];return ok(record);
+    }
     if (method==="GET") {
+      if(templatePreview&&path==="/api/email-templates")return ok(templateRecords);
       if(path==="/api/email-templates")return ok([{email_template_id:"preview-template",name:"Follow-up",subject:"Hello {{contact_firstname}}",body_text:"Thank you, {{contact_firstname}}.",body_html:"<p>Thank you, {{contact_firstname}}.</p>"},{email_template_id:"preview-security-template",name:"Isolated HTML",subject:"Safe preview",body_text:"Isolated template",body_html:"<!doctype html><!-- <body style=\"background:red\"> --><html><head><meta http-equiv=\"refresh\" content=\"0;url=https://tracking.example.test/redirect\"></head><body style=\"background:#f1f5f9;padding:0\"><p>Isolated template</p><img src=\"https://app.vsph.in/vsph-logo-email.png\" alt=\"VSPH logo\"><img src=\"https://tracking.example.test/pixel\" alt=\"External image\"><a href=\"https://tracking.example.test/link\">Disabled link</a><script>throw new Error(\"Unsafe script\")</script><style>body{background-image:url(https://tracking.example.test/css)}</style></body></html>"},longPreviewTemplate]);
       if(entryRoute)return entryContact?paginate(entries.filter(e=>e.contact_fk===entryContact.contact_id&&!e.entry_deleted_at),params):fail("Contact not found");
       if(path==="/api/contacts/filter-options"){
@@ -253,11 +364,38 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
       }
       if (contactRoute) return contact ? ok(contact) : fail("Contact not found");
       if (path==="/api/calls") return calls.filter(c=>!params.contact_id||c.call_contact_fk===params.contact_id).sort((a,b)=>b.call_created_at.localeCompare(a.call_created_at));
-      if (taskRoute) return task ? ok(task) : fail("Task not found");
-      if (path==="/api/tasks") return paginate(tasks.filter(t=>!params.contact_id||t.task_contact_fk===params.contact_id).sort((a,b)=>b.task_created_at.localeCompare(a.task_created_at)).map(t=>Object.fromEntries(Object.entries(t).filter(([key])=>key!=="task_updates"))),params);
+      if (taskRoute) return task&&(!taskPreviewEmployee||task.task_user_fk===PREVIEW_USER.user_id) ? ok(task) : fail("Task not found");
+      if (path==="/api/tasks") return paginate(tasks.filter(t=>(!params.contact_id||t.task_contact_fk===params.contact_id)&&(!taskPreview||((!taskPreviewEmployee||t.task_user_fk===PREVIEW_USER.user_id)&&(!params.assigned_to||t.task_user_fk===params.assigned_to)&&(!params.status||t.task_status===params.status)&&t.task_subject.toLowerCase().includes(query)))).sort((a,b)=>b.task_created_at.localeCompare(a.task_created_at)).map(t=>Object.fromEntries(Object.entries(t).filter(([key])=>key!=="task_updates"))),params);
       if (path==="/api/users") return ok(previewUsers);
-      if (path==="/api/accounts") return paginate(availableAccounts(),params);
+      if(opportunityPreview&&path==="/api/opportunities")return paginate(previewOpportunities().filter(o=>o.opportunity_name.toLowerCase().includes(query)&&(!params.stage||o.opportunity_stage===params.stage)),params);
+      if(opportunityPreview&&path.startsWith("/api/opportunities/")){
+        const record=opportunityWrites.get(path.slice("/api/opportunities/".length));
+        return record?ok(record):fail("Opportunity not found");
+      }
+      if (path==="/api/accounts/types"&&accountPreview) return ok(["Customer","Prospect","Partner","Reseller","Distributor","Competitor"]);
+      if (path==="/api/accounts") return paginate(availableAccounts().filter(a=>!accountPreview||a.account_name.toLowerCase().includes(query)),params);
+      if(accountPreview&&path.startsWith("/api/accounts/")){
+        const record=availableAccounts().find(a=>a.account_id===path.slice("/api/accounts/".length));
+        return record?ok(detailAccount(record)):fail("Account not found");
+      }
+      if (path==="/api/accounts/preview-account-meridian") return ok({
+        ...account, account_code:"ACC-PREVIEW-001", account_created_at:"2026-11-24T12:00:00.000Z",
+        owner:PREVIEW_USER, account_contacts:contacts.filter(c=>c.contact_account_fk===account.account_id),
+        opportunities:opportunityPreview?previewOpportunities().filter(o=>o.opportunity_account_fk===account.account_id):[], account_children:[], account_billing_address:[], account_shipping_address:[],
+      });
+      if(campaignPreview&&path==="/api/campaigns")return paginate(availableCampaigns().filter(c=>c.campaign_name.toLowerCase().includes(query)).map(campaignDetail),params);
+      if(campaignPreview&&path.startsWith("/api/campaigns/")){
+        const record=availableCampaigns().find(c=>c.campaign_id===path.slice("/api/campaigns/".length));
+        return record?ok(campaignDetail(record)):fail("Campaign not found");
+      }
       if (path==="/api/campaigns") return paginate(campaigns,params);
+      if(projectPreview&&path==="/api/projects/enums")return ok({types:["INBOUND","OUTBOUND"],statuses:["ACTIVE","INACTIVE"]});
+      if(projectPreview&&path==="/api/projects")return paginate([...projectWrites.values(),{...project,project_location:"Mumbai",project_is_active:"ACTIVE"}].filter((record,index,all)=>all.findIndex(r=>r.project_id===record.project_id)===index).filter(r=>[r.project_name,r.project_location].filter(Boolean).join(" ").toLowerCase().includes(query)),params);
+      if(projectPreview&&path.startsWith("/api/projects/")){
+        const key=path.slice("/api/projects/".length);
+        const record=projectWrites.get(key)||(key===project.project_id?{...project,project_location:"Mumbai",project_is_active:"ACTIVE"}:null);
+        return record?ok(record):fail("Project not found");
+      }
       if (path==="/api/projects") return paginate([project],params);
       if (path==="/api/search") return contacts.filter(c=>matches(c,query)).map(c=>({type:"contact",id:c.contact_id,title:[c.contact_firstname,c.contact_lastname].filter(Boolean).join(" "),subtitle:c.account?.account_name||c.contact_code}));
     }
@@ -276,6 +414,54 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
       return ok({from,to,subject:payload.subject.trim(),text:payload.body});
     }
     if(method==="POST"&&path==="/api/emails/send"){if(!payload.to||(!payload.template_id&&(!payload.subject?.trim()||!payload.body?.trim())))return fail("Invalid email.");if(!validPreviewAttachments(payload.attachments))return fail("Invalid email attachments.");return {success:true,message:"Simulated email sent; no external request."};}
+    if(campaignPreview&&((method==="POST"&&path==="/api/campaigns")||(method==="PUT"&&path.startsWith("/api/campaigns/")))){
+      const key=method==="PUT"?path.slice("/api/campaigns/".length):id("campaign");
+      const previous=availableCampaigns().find(c=>c.campaign_id===key);
+      if(method==="PUT"&&!previous)return fail("Campaign not found");
+      const name=typeof payload.campaign_name==="string"?payload.campaign_name.trim().slice(0,191):"";
+      if(!name)return fail("Campaign name is required");
+      const owner=payload.campaign_user_fk===undefined?previous?.campaign_user_fk||null:payload.campaign_user_fk||null;
+      if(owner&&!previewUsers.some(u=>u.user_id===owner))return fail("Unknown preview owner");
+      const record={...previous,campaign_id:key,campaign_name:name,campaign_user_fk:owner,campaign_created_at:previous?.campaign_created_at||now()};
+      campaignWrites.set(key,record);return ok(record);
+    }
+    if(projectPreview&&((method==="POST"&&path==="/api/projects")||(method==="PUT"&&path.startsWith("/api/projects/")))){
+      const key=method==="PUT"?path.slice("/api/projects/".length):id("project");
+      const previous=projectWrites.get(key)||(key===project.project_id?{...project,project_location:"Mumbai",project_is_active:"ACTIVE"}:null);
+      if(method==="PUT"&&!previous)return fail("Project not found");
+      const fields=Object.fromEntries(Object.entries(payload).filter(([name])=>["project_name","project_location","project_date","project_type","project_is_active"].includes(name)));
+      const record={...previous,...fields,project_id:key};
+      if(!String(record.project_location||"").trim())return fail("Location is required");
+      if(record.project_type&&!["INBOUND","OUTBOUND"].includes(record.project_type))return fail("Invalid type");
+      if(record.project_is_active&&!["ACTIVE","INACTIVE"].includes(record.project_is_active))return fail("Invalid status");
+      if(record.project_date&&!Number.isFinite(new Date(record.project_date).getTime()))return fail("Invalid date");
+      projectWrites.set(key,record);return ok(record);
+    }
+    if(opportunityPreview&&((method==="POST"&&path==="/api/opportunities")||(method==="PUT"&&path.startsWith("/api/opportunities/")))){
+      const existing=method==="PUT"?opportunityWrites.get(path.slice("/api/opportunities/".length)):null;
+      if(method==="PUT"&&!existing)return fail("Opportunity not found");
+      const draft={...existing,...payload};
+      if(!String(draft.opportunity_name||"").trim()||!draft.opportunity_owner_fk||!draft.opportunity_close_date||!Number.isFinite(new Date(draft.opportunity_close_date).getTime()))return fail("Name, owner and close date are required.");
+      if(draft.opportunity_value!=null&&draft.opportunity_value!==""&&(!/^\d{1,16}(\.\d{1,2})?$/.test(String(draft.opportunity_value))||!/^[A-Z]{3}$/.test(draft.opportunity_currency||"")))return fail("Enter a nonnegative amount and a three-letter currency code.");
+      const record=materializeOpportunity(draft,{opportunity_id:existing?.opportunity_id||id("opportunity")});
+      opportunityWrites.set(record.opportunity_id,record);
+      return ok(record);
+    }
+    if(accountPreview&&method==="POST"&&path==="/api/accounts"){
+      if(!String(payload.account_name||"").trim())return fail("Account name is required");
+      const account_id=id("account");
+      const record=materializeAccount(payload,{account_id,account_code:"ACC-PREVIEW-"+serial,account_created_at:now(),account_account_status:"ACTIVE"});
+      accountWrites.set(account_id,record);
+      return ok(record);
+    }
+    if(accountPreview&&method==="PUT"&&path.startsWith("/api/accounts/")){
+      const account_id=path.slice("/api/accounts/".length);
+      const previous=availableAccounts().find(a=>a.account_id===account_id);
+      if(!previous)return fail("Account not found");
+      const record=materializeAccount(payload,previous);
+      accountWrites.set(account_id,record);
+      return ok(record);
+    }
     if (method==="POST" && path==="/api/contacts") {
       if (!String(payload.contact_firstname||"").trim()||!String(payload.contact_lastname||"").trim()) return fail("First and last name are required.");
       const record = {...materialize(payload),contact_id:id("contact"),contact_code:"CON-PREVIEW-"+String(serial).padStart(3,"0")};
@@ -330,6 +516,16 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
       if(!followup){calls.push(record);return record;}
       const task={task_id:id("task"),task_contact_fk:payload.call_contact_fk,task_call_fk:record.call_id,task_assigned_by_fk:PREVIEW_USER.user_id,task_user_fk:assignee.user_id,task_subject:followup.subject,task_due_date:followup.due,task_status:"TODO",task_priority:"NORMAL",task_created_at:now(),user:assignee,task_updates:[]};calls.push(record);tasks.push(task);return {...record,followup_task:task};
     }
+    if(taskPreview&&method==="POST"&&path==="/api/tasks"){
+      const owner=payload.task_user_fk||PREVIEW_USER.user_id;
+      const assignee=previewUsers.find(u=>u.user_id===owner);
+      if(!assignee||(taskPreviewEmployee?owner!==PREVIEW_USER.user_id:owner===PREVIEW_USER.user_id))return fail("Invalid assignment");
+      const subject=String(payload.task_subject||"").trim(),priority=payload.task_priority||"NORMAL",status=payload.task_status||"TODO",progress=Number(payload.task_progress??0);
+      if(!subject||!["LOW","NORMAL","HIGH"].includes(priority)||!["TODO","IN_PROGRESS","BLOCKED","COMPLETED"].includes(status)||!Number.isInteger(progress)||progress<0||progress>100)return fail("Invalid task");
+      if(payload.task_due_date&&!Number.isFinite(new Date(payload.task_due_date).getTime()))return fail("Invalid due date");
+      const record={...payload,task_id:id("task"),task_subject:subject,task_user_fk:owner,task_assigned_by_fk:PREVIEW_USER.user_id,task_assigned_by:PREVIEW_USER,task_priority:priority,task_status:status,task_progress:progress,task_due_date:payload.task_due_date||null,task_created_at:now(),task_updates:[],user:assignee};
+      tasks.push(record);return {success:true,message:"Task created",...record,data:record};
+    }
     if (method==="POST" && path==="/api/tasks") {
       if (!contactById(payload.task_contact_fk)||!String(payload.task_subject||"").trim()||!["LOW","NORMAL","HIGH"].includes(payload.task_priority)) return fail("Contact, subject and valid priority are required.");
       const assignee=payload.task_user_fk?previewUsers.find(user=>user.user_id===payload.task_user_fk):PREVIEW_USER;
@@ -339,16 +535,20 @@ export function createContactPreviewStore({ now = () => new Date().toISOString()
     if ((method==="PATCH" || method==="PUT") && taskRoute) {
       if(!task)return fail("Task not found");
       const status=payload.task_status??task.task_status;
-      const fields=["task_status","task_subject","task_description","task_priority","task_due_date","task_user_fk"];
+      const fields=["task_status","task_subject","task_description","task_priority","task_due_date","task_user_fk",...(taskPreview?["task_progress","note"]:[])];
+      if(taskPreviewEmployee&&(task.task_user_fk!==PREVIEW_USER.user_id||Object.keys(payload).some(key=>!["task_status","task_progress","note",...(task.task_assigned_by_fk===PREVIEW_USER.user_id&&task.task_status!=="COMPLETED"?["task_due_date"]:[])].includes(key))))return fail("Employee task fields restricted");
+      if(taskPreview&&payload.task_progress!==undefined&&(!Number.isInteger(payload.task_progress)||payload.task_progress<0||payload.task_progress>100))return fail("Invalid progress");
+      if(taskPreview&&!taskPreviewEmployee&&payload.task_user_fk===PREVIEW_USER.user_id)return fail("Invalid assignment");
       if(!["TODO","IN_PROGRESS","BLOCKED","COMPLETED"].includes(status)||Object.keys(payload).some(key=>!fields.includes(key)))return fail("Invalid preview task patch.");
       if(payload.task_subject!==undefined&&!String(payload.task_subject).trim())return fail("Task subject is required.");
       if(payload.task_priority!==undefined&&!["LOW","NORMAL","HIGH"].includes(payload.task_priority))return fail("Invalid task priority.");
       if(payload.task_due_date!=null&&!Number.isFinite(new Date(payload.task_due_date).getTime()))return fail("Invalid due date.");
       const assignee=payload.task_user_fk===undefined?task.user:previewUsers.find(user=>user.user_id===payload.task_user_fk);
       if(!assignee)return fail("Assignee not found.");
-      const changed=status!==task.task_status;
+      const progress=payload.task_progress??task.task_progress;
+      const changed=status!==task.task_status||(taskPreview&&(progress!==task.task_progress||Boolean(payload.note)));
       const updated={...task,...payload,user:assignee,task_status:status,task_completed_at:status==="COMPLETED" ? task.task_completed_at || now() : null,
-        task_updates:changed ? [{previous_status:task.task_status,new_status:status,previous_progress:task.task_progress,new_progress:task.task_progress,created_at:now(),user:PREVIEW_USER},...(task.task_updates||[])] : task.task_updates||[]};
+        task_updates:changed ? [{previous_status:task.task_status,new_status:status,previous_progress:task.task_progress,new_progress:progress,created_at:now(),user:PREVIEW_USER},...(task.task_updates||[])] : task.task_updates||[]};
       tasks=tasks.map(t=>t===task?updated:t);
       return {success:true,message:"Task updated",...updated,data:updated};
     }
