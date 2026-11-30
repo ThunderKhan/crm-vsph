@@ -34,6 +34,14 @@ Authorized on the same branch as a single commit. Keep existing brand artwork, l
 - Source checks: session writes and role redirects preserved; same login endpoint and payload fields; artwork and route unchanged. Build/lint/browser NOT RUN — fresh git ls-remote failed: Could not resolve host: github.com. No completion or production clearance.
 - Guidance consulted: impeccable harden/craft-floor, accessibility and verification-before-completion; existing design and engineering rules.
 
+## Hirael-inspired composition revision (30 November 2026)
+
+User reviewed the local screenshot and approved adapting the supplied Hirael Login 03 reference. This supersedes the previous 60:40 navy-right layout and static angular background. Equal-width desktop columns, light VSPH-toned flowing artwork on the left, grouped original logo and live authentication form on the right, aligned help text and reserved feedback space below it. Mobile retains the same logo and form and hides the artwork below 900px. Preserve the original logo asset and official brand message. Adapt supplied MIT path geometry with attribution and license notice in source. Use finite 3.6-second CSS highlight animation (static under reduced motion) instead of the reference's perpetual animation; no new dependency, fake GitHub login, testimonial, or placeholder links. Existing authentication handler and API remain unchanged.
+
+- [ ] Verify rendered desktop/mobile layout, contrast and motion, and run existing login regression suite plus the new layout case.
+- Source verification: form changes limited to help/error placement; authentication handler and API untouched. Runtime checks NOT RUN: git ls-remote failed (Could not resolve host: github.com) on this session. Independent review pending.
+- Guidance: better-layout, impeccable craft-floor, better-motion, verification-before-completion.
+
 ## Out of scope
 
 Backend, auth protocol, authorization, onboarding, dependency upgrades, global design changes, deployment, merge and unrelated dashboard work.

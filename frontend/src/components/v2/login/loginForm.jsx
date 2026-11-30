@@ -188,6 +188,7 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
             <span className="sr-only" role="status">{isLoading ? "Signing in…" : ""}</span>
 
             <div className="crm-login-feedback">
+                <p className="crm-login-help">Need access? Contact your administrator.</p>
                 <div role="alert" aria-atomic="true">
                     {error && (
                         <div className="crm-login-error">
@@ -196,7 +197,6 @@ const LoginForm = ({ title = "Welcome back", subtitle = "Sign in to your CRM wor
                         </div>
                     )}
                 </div>
-                <p className="crm-login-help">Need access? Contact your administrator.</p>
             </div>
         </section>
     )

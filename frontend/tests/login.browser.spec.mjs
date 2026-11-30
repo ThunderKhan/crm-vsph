@@ -226,3 +226,22 @@ test("tablet and short mobile viewport keep the login action reachable", async (
     await expect(submit).toBeInViewport();
   }
 });
+
+test("reference layout groups the logo and form on the right of the light artwork panel", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/v2/login");
+  const brand = page.locator(".crm-login-brand");
+  const main = page.locator(".crm-login-main");
+  const logo = page.getByRole("img", { name: "VSPH" });
+  const email = page.getByLabel("Work email");
+  await expect(brand).toBeVisible();
+  await expect(brand.locator(".crm-login-art path")).toHaveCount(40);
+  await expect(brand.locator(".crm-login-art-highlight")).toHaveCSS("animation-name", "none");
+  const [brandBox, mainBox, logoBox, emailBox] = await Promise.all([brand, main, logo, email].map(node => node.boundingBox()));
+  expect(brandBox.x).toBeLessThan(mainBox.x);
+  expect(Math.abs(brandBox.width - mainBox.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(logoBox.x - emailBox.x)).toBeLessThanOrEqual(1);
+  expect(logoBox.y + logoBox.height).toBeLessThan(emailBox.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

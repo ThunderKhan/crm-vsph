@@ -4,18 +4,20 @@ import './login.css'
 
 const LoginLayout = () => (
     <div className="crm-login">
+        <LoginBrandPanel />
         <main className="crm-login-main">
-            <header className="crm-login-header">
-                <img src="/vsph-logo-dark.png" alt="VSPH" className="crm-login-logo" />
-            </header>
             <div className="crm-login-content">
-                <Outlet />
+                <div className="crm-login-panel">
+                    <header className="crm-login-header">
+                        <img src="/vsph-logo-dark.png" alt="VSPH" className="crm-login-logo" />
+                    </header>
+                    <Outlet />
+                </div>
             </div>
             <footer className="crm-login-footer">
                 © {new Date().getFullYear()} VSPH
             </footer>
         </main>
-        <LoginBrandPanel />
     </div>
 )
 
