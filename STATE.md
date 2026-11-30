@@ -4,6 +4,19 @@ Last updated: 2026-11-30
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
+## Accounts listing redesign (approved 2026-11-30)
+
+Branch `feat/accounts-redesign` from synchronized fork/upstream main `f59a9ff5c10d73a7d230f1d9863e48e76d613a59`. IDs CRM-022–025 reserved to avoid concurrent creation-experience CRM-010–021. [Specification](docs/accounts-list-redesign.md).
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-022](docs/tickets/CRM-022-accounts-workspace-foundation.md) | IN_REVIEW | CI 46395713510 SUCCESS; progression authorized; independent review pending |
+| [CRM-023](docs/tickets/CRM-023-accounts-discovery.md) | IN_REVIEW | CI 46397138891 SUCCESS; independent review and visual acceptance pending |
+| [CRM-024](docs/tickets/CRM-024-accounts-relationship-context.md) | IN_REVIEW | Combined CI 46398703555 SUCCESS; detail authorization hardening pending fresh CI |
+| [CRM-025](docs/tickets/CRM-025-accounts-selection-export.md) | IN_REVIEW | Combined CI 46398703555 SUCCESS; integration audit fixes pending fresh CI |
+
+[Integration audit](docs/accounts-list-release-audit.md): combined baseline CI passed; new hardening and full lint gate require fresh results, independent review and maintainer visual acceptance. No form changes, schema changes or deployment. Integrator must reconcile STATE.md with concurrent branch at integration.
+
 ## Contact email preview (PR #12/#13 merged; fullscreen follow-up)
 
 - [CRM-009](docs/tickets/CRM-009-contact-email-preview.md) — IN_PROGRESS; approved vertical slice, shared contact email rendering and isolated recipient preview. Original base: `9ec46e9`; synchronized base: `49b0ed3` (PR #11).
