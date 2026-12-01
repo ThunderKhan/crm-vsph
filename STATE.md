@@ -4,6 +4,21 @@ Last updated: 2026-12-01
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 
+## Tasks workspace redesign (approved 2026-12-01)
+
+Branch `feat/tasks-redesign`. [Specification](docs/tasks-redesign.md). CRM-043 calendar deferred.
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-039](docs/tickets/CRM-039-tasks-daily-workspace.md) | IN_REVIEW | Maintainer accepted; green CI prerequisite satisfied; independent release review pending |
+| [CRM-040](docs/tickets/CRM-040-tasks-visual-workflow.md) | IN_REVIEW | Maintainer accepted; CI and visual/local checks green; independent release review pending |
+| [CRM-041](docs/tickets/CRM-041-tasks-templates-targets.md) | IN_REVIEW | CI and populated migration passed; progression authorized; local/visual review pending |
+| [CRM-042](docs/tickets/CRM-042-tasks-manager-workspace.md) | IN_REVIEW | Feature CI passed; integrated CI and release review pending |
+
+CRM-039 accepted; final CI [46597539273](https://github.com/ThunderKhan/crm-vsph/actions/runs/46597539273) passed both jobs at 2b93ecc. Maintainer authorized CRM-040. CRM-040 accepted: CI 46600297392 SUCCESS, local checks and visual audit green (maintainer). CRM-041 CI 46603852507 SUCCESS (129 backend, 10 Tasks browser; populated migration preserved); maintainer authorized CRM-042. CRM-042 source checkpoints 19e3560 and de17ab5, regression tests passed after pagination correction. No merge, deployment, or CRM-043 work. Local checkout previously blocked by DNS; independent review and actual rendered visual review outstanding. Upstream Campaigns merge reconciled in the feature branch; integrated CI pending.
+
+CRM-042 CI 46607018363 frontend PASS; backend failed at workload HTTP test line 125 because test URL supplied duplicate limit keys. Corrected request construction and added explicit duplicate-key regression; strict API unchanged. Corrective CI [46610327024](https://github.com/ThunderKhan/crm-vsph/actions/runs/46610327024) SUCCESS on 0216c1b: 131/131 backend, 160/160 frontend, 14/14 Tasks browser, 104 related browser tests. Integrated CI pending.
+
 ## Campaigns listing redesign (approved 2026-12-01)
 
 Branch `feat/campaigns-redesign` from synchronized main `dfa9e1fd10198f8c66944957721c22fb028d61aa`. [Specification](docs/campaigns-list-redesign.md); [preview](docs/campaigns-list-preview.md).

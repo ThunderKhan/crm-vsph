@@ -1,4 +1,6 @@
 import { prisma } from "../lib/prisma.js";
+import { resolveTaskTemplate, templateSnapshot, targetUpdate, taskInputError } from "../lib/taskTemplates.js";
+import { taskWorkspaceQuery } from "../lib/taskWorkspace.js";
 import { getTenantFilter } from "../middleware/auth.middleware.js";
 import { isEmployee } from "../lib/roles.js";
 import {
@@ -14,7 +16,7 @@ import {
 } from "../lib/tasks.js";
 
 const TASK_INCLUDE = {
-  user: { select: { user_id: true, user_name: true, user_role: true } },
+  user: { select: { user_id: true, user_name: true, user_role: true, user_is_tenant_owner: true } },
   task_assigned_by: { select: { user_id: true, user_name: true } },
   task_updates: {
     orderBy: { created_at: "desc" },
@@ -40,6 +42,7 @@ const findTenantUser = (userId, tenantId) =>
       user_name: true,
       user_role: true,
       user_is_tenant_owner: true,
+      user_status: true,
     },
   });
 
@@ -66,7 +69,8 @@ export const createTask = async (req, res) => {
       task_status,
     } = req.body;
 
-    if (!String(task_subject || "").trim()) {
+    const templateKey=req.body.template_id;
+    if (templateKey===undefined&&!String(task_subject || "").trim()) {
       return res.status(400).json({ success: false, message: "Task subject is required." });
     }
     if (task_priority !== undefined && !isTaskPriority(task_priority)) {
@@ -90,8 +94,8 @@ export const createTask = async (req, res) => {
 
     const assigneeId = task_user_fk || req.user.id;
     const target = await findTenantUser(assigneeId, tenantId);
-    if (!target) {
-      return res.status(400).json({ success: false, message: "The assignee does not belong to this organization." });
+    if (!target || !target.user_status) {
+      return res.status(400).json({ success: false, message: "The assignee is inactive or does not belong to this organization." });
     }
     if (!canAssignTaskTo(req.user, target)) {
       return res.status(403).json({
@@ -105,7 +109,9 @@ export const createTask = async (req, res) => {
     const callCheck = await assertRelatedRecord("call", task_call_fk, tenantId, "call");
     if (!callCheck.ok) return res.status(400).json({ success: false, message: callCheck.message });
 
-    const newTask = await prisma.task.create({
+    const newTask = await prisma.$transaction(async tx=>{
+      const snapshot=templateKey===undefined?{}:templateSnapshot(await resolveTaskTemplate(tx,tenantId,templateKey));
+      return tx.task.create({
       data: {
         tenant_fk: tenantId,
         task_user_fk: target.user_id,
@@ -120,12 +126,16 @@ export const createTask = async (req, res) => {
         task_start_date: task_start_date ? new Date(task_start_date) : null,
         task_due_date: task_due_date ? new Date(task_due_date) : null,
         task_completed_at: task_status === "COMPLETED" ? new Date() : null,
+        ...snapshot,
+        ...(templateKey!==undefined&&task_due_date!==undefined?{task_due_date:task_due_date?new Date(task_due_date):null}:{})
       },
       include:{user:{select:{user_id:true,user_name:true,user_role:true}},task_assigned_by:{select:{user_id:true,user_name:true}}},
     });
 
+    });
     res.status(201).json({ success: true, message: "Task created", ...newTask });
   } catch (error) {
+    if(error.status)return res.status(error.status).json({success:false,message:error.message});
     console.error("Error creating task:", error);
     res.status(500).json({ success: false, message: "Failed to create task" });
   }
@@ -133,6 +143,28 @@ export const createTask = async (req, res) => {
 
 export const getTasks = async (req, res) => {
   try {
+    // Opt-in contract: legacy contacts, dashboard and picker consumers retain their existing response.
+    if (req.query.workspace === "1") {
+      let plan;
+      try {
+        plan = taskWorkspaceQuery(req.query, getTenantFilter(req), req.user.id, isEmployee(req.user));
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+      const { where, skip, take, page, orderBy, summary, asOf, dayEnd } = plan;
+      const [data, totalRecords, active, dueToday, overdue, completedToday] = await prisma.$transaction([
+        prisma.task.findMany({ where, skip, take, orderBy, include: {
+          user: { select: { user_id: true, user_name: true, user_role: true, user_is_tenant_owner: true } },
+          task_assigned_by: { select: { user_id: true, user_name: true } },
+        } }),
+        prisma.task.count({ where }),
+        prisma.task.count({ where: summary.active }),
+        prisma.task.count({ where: summary.dueToday }),
+        prisma.task.count({ where: summary.overdue }),
+        prisma.task.count({ where: summary.completedToday }),
+      ]);
+      return res.json({ success: true, data, pagination: { totalRecords, currentPage: page, totalPages: Math.ceil(totalRecords / take) }, summary: { active, dueToday, overdue, completedToday }, asOf, dayEnd });
+    }
     const { user_id, assigned_to, call_id, contact_id, status, page = 1, limit = 20, search = "" } = req.query;
     const take = Math.max(1, Number(limit) || 20);
     const skip = (Math.max(1, Number(page) || 1) - 1) * take;
@@ -220,6 +252,10 @@ export const updateTask = async (req, res) => {
       return res.status(404).json({ success: false, message: "Task not found" });
     }
 
+    // A stale bulk selection must not overwrite a newer edit.
+    if(req.body.task_revision!==undefined&&(!Number.isInteger(req.body.task_revision)||req.body.task_revision!==existing.task_revision)){
+      return res.status(409).json({success:false,message:"Task changed. Refresh and retry."});
+    }
     const employee = isEmployee(req.user);
     const data = {};
     let note = null;
@@ -232,6 +268,10 @@ export const updateTask = async (req, res) => {
       if (!guard.ok) return res.status(403).json({ success: false, message: guard.message });
       note = req.body.note !== undefined ? String(req.body.note || "").trim() || null : null;
     } else {
+      if(req.user.orgRole==="ORG_ADMIN"&&existing.task_user_fk){
+        const currentAssignee=await findTenantUser(existing.task_user_fk,existing.tenant_fk);
+        if(currentAssignee&&!canAssignTaskTo(req.user,currentAssignee))return res.status(403).json({success:false,message:"Admins can only manage tasks assigned to employees."});
+      }
       for (const field of ["task_subject", "task_description", "task_priority", "task_contact_fk", "task_call_fk"]) {
         if (req.body[field] !== undefined) {
           data[field] = req.body[field] === "" ? null : req.body[field];
@@ -248,23 +288,13 @@ export const updateTask = async (req, res) => {
       }
       if (req.body.task_user_fk !== undefined) {
         const target = await findTenantUser(req.body.task_user_fk || req.user.id, existing.tenant_fk);
-        if (!target) {
-          return res.status(400).json({ success: false, message: "The assignee does not belong to this organization." });
+        if (!target || !target.user_status) {
+          return res.status(400).json({ success: false, message: "The assignee is inactive or does not belong to this organization." });
         }
         if (!canAssignTaskTo(req.user, target)) {
           return res.status(403).json({ success: false, message: "You are not allowed to assign a task to this person." });
         }
         data.task_user_fk = target.user_id;
-      } else if (req.user.orgRole === "ORG_ADMIN") {
-        const currentAssignee = existing.task_user_fk
-          ? await findTenantUser(existing.task_user_fk, existing.tenant_fk)
-          : null;
-        if (currentAssignee && !canAssignTaskTo(req.user, currentAssignee)) {
-          return res.status(403).json({
-            success: false,
-            message: "Admins can only manage tasks assigned to employees.",
-          });
-        }
       }
       if (data.task_contact_fk) {
         const check = await assertRelatedRecord("contact", data.task_contact_fk, existing.tenant_fk, "contact");
@@ -310,14 +340,18 @@ export const updateTask = async (req, res) => {
       }
     }
 
+    targetUpdate(existing,req.body,data);
     const nextStatus = data.task_status ?? existing.task_status;
     const nextProgress = data.task_progress ?? existing.task_progress;
     const statusChanged = nextStatus !== existing.task_status;
     const progressChanged = nextProgress !== existing.task_progress;
+    const nextQuantity=data.task_quantity??existing.task_quantity;
+    const quantityChanged=nextQuantity!==existing.task_quantity;
 
     const updatedTask = await prisma.$transaction(async (tx) => {
-      const updated = await tx.task.update({ where: { task_id: id }, data });
-      if (statusChanged || progressChanged || note) {
+      const claimed=await tx.task.updateMany({where:{task_id:id,tenant_fk:existing.tenant_fk,task_deleted_at:null,task_revision:existing.task_revision},data:{...data,task_revision:{increment:1}}});
+      if(claimed.count!==1)throw taskInputError("Task changed. Refresh and retry.",409);
+      if (statusChanged || progressChanged || quantityChanged || note) {
         await tx.task_update.create({
           data: {
             tenant_fk: existing.tenant_fk,
@@ -327,16 +361,20 @@ export const updateTask = async (req, res) => {
             new_status: nextStatus,
             previous_progress: existing.task_progress,
             new_progress: nextProgress,
+            previous_quantity: existing.task_quantity,
+            new_quantity: nextQuantity,
             note,
           },
         });
       }
-      return updated;
+      return tx.task.findUnique({where:{task_id:id},include:TASK_INCLUDE});
     });
 
-    const withRelations = await prisma.task.findUnique({ where: { task_id: updatedTask.task_id }, include: TASK_INCLUDE });
+    const withRelations = updatedTask;
     res.status(200).json({ success: true, message: "Task updated", ...withRelations, data: withRelations });
   } catch (error) {
+    if(error.status)return res.status(error.status).json({success:false,message:error.message});
+    if(error.code==="P2034")return res.status(409).json({success:false,message:"Task changed. Refresh and retry."});
     console.error("Error updating task:", error);
     res.status(500).json({ success: false, message: "Failed to update task" });
   }
@@ -355,17 +393,20 @@ export const deleteTask = async (req, res) => {
 
     const existing = await prisma.task.findFirst({
       where: { task_id: id, task_deleted_at: null, ...getTenantFilter(req) },
-      select: { task_id: true },
+      select: { task_id: true, tenant_fk:true, task_user_fk:true, task_revision:true },
     });
     if (!existing) {
       return res.status(404).json({ success: false, message: "Task not found" });
     }
 
-    // Soft delete, tenant scoped.
-    await prisma.task.update({
-      where: { task_id: existing.task_id },
-      data: { task_deleted_at: new Date() },
-    });
+    if(req.user.orgRole==="ORG_ADMIN"&&existing.task_user_fk){
+      const assignee=await findTenantUser(existing.task_user_fk,existing.tenant_fk);
+      if(assignee&&!canAssignTaskTo(req.user,assignee))return res.status(403).json({success:false,message:"Admins can only manage tasks assigned to employees."});
+    }
+    if(req.body?.task_revision!==undefined&&(!Number.isInteger(req.body.task_revision)||req.body.task_revision!==existing.task_revision))return res.status(409).json({success:false,message:"Task changed. Refresh and retry."});
+    // Soft delete, tenant scoped and revision-guarded.
+    const deleted=await prisma.task.updateMany({where:{task_id:existing.task_id,tenant_fk:existing.tenant_fk,task_deleted_at:null,task_revision:existing.task_revision},data:{task_deleted_at:new Date(),task_revision:{increment:1}}});
+    if(deleted.count!==1)return res.status(409).json({success:false,message:"Task changed. Refresh and retry."});
 
     res.status(200).json({ success: true, message: "Task deleted successfully" });
   } catch (error) {
