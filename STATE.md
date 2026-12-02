@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-02
 
+## Contact detail redesign (approved 2026-12-02)
+
+Branch `feat/contact-detail-redesign`, base `e0db406`. [Spec](docs/contact-detail-redesign.md) · [Preview](docs/contact-detail-preview.md).
+
+- [CRM-051](docs/tickets/CRM-051-contact-detail-layout.md): IN_REVIEW — implementation and automated gates passed; visual/independent review pending.
+- [CRM-052](docs/tickets/CRM-052-contact-detail-verification.md): IN_REVIEW — CI [46881377980](https://github.com/ThunderKhan/crm-vsph/actions/runs/46881377980) SUCCESS at 6710f87 (305 tests); maintainer authorized CRM-053.
+- [CRM-053](docs/tickets/CRM-053-contact-detail-release-review.md): IN_PROGRESS — [integrated release audit](docs/contact-detail-release-audit.md) recorded; explicit production preview marker check added; fresh CI, visual acceptance and separate review pending.
+
+No PR, merge or deployment.
+
 ## Account Detail visibility hotfix (2026-12-02)
 
 Branch `fix/account-detail-cosmetic-filter`, base `db06318`; production report after [PR #23](https://github.com/vsph-global/crm-vsph/pull/23). DOM diagnostics show `.ad-content` has computed display none and zero dimensions; likely browser cosmetic filter collision. Renamed account-only selectors and added simulated filter regression. CI pending; confirm with Brave Shields enabled after authorized release. No backend changes.

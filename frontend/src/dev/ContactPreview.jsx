@@ -38,12 +38,13 @@ const platformFormsPreview=listPreview&&["platform-organizations","platform-empl
 const platformRole=options.get("platformAccess")==="denied"?"ADMIN":"SUPER_ADMIN";
 const store = createContactPreviewStore({platformPreviewRole:platformFormsPreview?platformRole:null,teamPreviewRole:teamFormsPreview?teamRole:null,templatePreview:templateFormsPreview,taskPreview:taskFormsPreview,taskPreviewEmployee:taskFormsPreview&&["employee","view"].includes(taskAccess),campaignPreview:campaignFormsPreview,projectPreview:projectFormsPreview,populatedList:listPreview,accountPreview:accountFormsPreview,opportunityPreview:opportunityFormsPreview||opportunityAccountPreview});
 if(options.get("emailPreviewFailure")==="1")store.failNextEmailPreview();
+if(options.get("historyFailure")==="1")store.setHistoryFailure(true);
 const selected = PREVIEW_SCENARIOS.find(s=>s.id===options.get("scenario") || s.label.toLowerCase().split(" ")[0]===options.get("scenario")) || PREVIEW_SCENARIOS[0];
 const contactPath = code => "/v2/contacts/"+encodeURIComponent(code);
 const accountCreationPreview = listPreview && options.get("creationContext")==="account";
 const initial = platformFormsPreview ? (options.get("creationContext")==="platform-employees"?"/superadmin/users":"/superadmin/tenants") : teamFormsPreview ? "/v2/team" : templateFormsPreview ? "/v2/email-templates" : profileFormsPreview ? "/v2/profile" : callFormsPreview ? "/dev-call-composer" : taskFormsPreview ? "/v2/tasks" : campaignFormsPreview ? "/v2/campaigns" : projectFormsPreview ? "/v2/projects" : opportunityFormsPreview ? "/v2/opportunities" : opportunityAccountPreview ? "/v2/accounts?account_id=preview-account-meridian" : accountFormsPreview ? "/v2/accounts" : accountCreationPreview ? "/v2/accounts?account_id=preview-account-meridian" : listPreview || options.get("view")==="list" ? "/v2/contacts" :
   (options.get("legacy")==="1" ? "/v2/contacts?contact_id="+selected.id : contactPath(options.get("contact_code")||selected.code))+
-  (options.get("contact_view")==="opportunities"?(options.get("legacy")==="1"?"&":"?")+"contact_view=opportunities":"");
+  (["activity","opportunities"].includes(options.get("contact_view"))?(options.get("legacy")==="1"?"&":"?")+"contact_view="+options.get("contact_view"):"");
 const clean = options.get("clean")==="1";
 configurePreviewIdentity(platformFormsPreview ? {...PREVIEW_SESSION,vsph_user_role:platformRole,vsph_user_owner:"false"} : teamFormsPreview ? {...PREVIEW_SESSION,vsph_user_role:teamRole==="EMPLOYEE"?"USER":"ADMIN",vsph_org_role:teamRole,vsph_user_owner:String(teamRole==="ORG_SUPER_ADMIN"),vsph_user_id:teamRole==="ORG_SUPER_ADMIN"?"preview-owner":teamRole==="EMPLOYEE"?"preview-user-2":PREVIEW_SESSION.vsph_user_id} : templateFormsPreview&&options.get("templateAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["CONTACTS"]),vsph_user_actions:JSON.stringify({CONTACTS:["VIEW"]})} : callFormsPreview&&options.get("callAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["CONTACTS"]),vsph_user_actions:JSON.stringify({CONTACTS:["VIEW"]})} : taskFormsPreview&&["employee","view"].includes(taskAccess) ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["TASKS"]),vsph_user_actions:JSON.stringify({TASKS:taskAccess==="view"?["VIEW"]:["VIEW","CREATE","EDIT"]})} : campaignFormsPreview&&options.get("campaignAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["CAMPAIGNS"]),vsph_user_actions:JSON.stringify({CAMPAIGNS:["VIEW"]})} : projectFormsPreview&&options.get("projectAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["PROJECTS"]),vsph_user_actions:JSON.stringify({PROJECTS:["VIEW"]})} : opportunityFormsPreview&&options.get("opportunityAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["OPPORTUNITIES"]),vsph_user_actions:JSON.stringify({OPPORTUNITIES:["VIEW"]})} : accountFormsPreview&&options.get("accountAccess")==="view" ? {...PREVIEW_SESSION,vsph_user_role:"USER",vsph_org_role:"EMPLOYEE",vsph_user_modules:JSON.stringify(["ACCOUNTS"]),vsph_user_actions:JSON.stringify({ACCOUNTS:["VIEW"]})} : options.get("contactAccess")==="view" ? {
   ...PREVIEW_SESSION,
@@ -67,9 +68,10 @@ function PreviewControls({ reset }) {
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="min-h-[44px] px-3 border border-slate-300 rounded-md hover:bg-vsph-grey" onClick={()=>navigate("/v2/contacts")}>{listPreview?"Back to contacts":"Contact list"}</button>
-      {!listPreview&&PREVIEW_SCENARIOS.map(s=><button type="button" key={s.id} className="min-h-[44px] px-3 border border-slate-300 rounded-md hover:bg-vsph-grey" onClick={()=>navigate(contactPath(s.code))}>{s.label}</button>)}
+      {!listPreview&&PREVIEW_SCENARIOS.map(s=><button type="button" key={s.id} className="min-h-[44px] px-3 border border-slate-300 rounded-md hover:bg-vsph-grey" onClick={()=>navigate(contactPath(s.code)+(new URLSearchParams(location.search).get("contact_view")==="activity"?"?contact_view=activity":""))}>{s.label}</button>)}
       <label className="flex items-center gap-2 min-h-[44px] cursor-pointer"><input type="checkbox" className="!w-4 !min-h-0" checked={slow} onChange={changeDelay}/> Slow requests</label>
       <button type="button" className="min-h-[44px] px-3 border border-slate-300 rounded-md hover:bg-vsph-grey" onClick={()=>{store.failNextWrite();}} title="Simulate a failure on the next write; retries work normally">Fail next write</button>
+      {options.get("historyFailure")==="1"&&<button type="button" className="min-h-[44px] px-3 border border-slate-300 rounded-md hover:bg-vsph-grey" onClick={()=>store.setHistoryFailure(false)}>Restore history requests</button>}
       <button type="button" className="min-h-[44px] px-3 border border-vsph-navy rounded-md font-medium" onClick={reset}>Reset data</button>
     </div>
   </div>;
@@ -105,7 +107,7 @@ function PreviewViewUrl() {
       current.searchParams.delete("contact_code");
       current.searchParams.delete("legacy");
     }
-    if(view==="opportunities")current.searchParams.set("contact_view",view);else current.searchParams.delete("contact_view");
+    if(["activity","opportunities"].includes(view))current.searchParams.set("contact_view",view);else current.searchParams.delete("contact_view");
     if(current.href!==window.location.href)window.history.replaceState(window.history.state,"",current);
   },[location.pathname,location.search]);
   return null;
@@ -119,7 +121,7 @@ function DashboardCallPreview(){
     <h1 className="text-xl font-semibold text-vsph-navy">Dashboard call form preview</h1>
     {canCreate&&<button type="button" className="cl-button cl-primary" onClick={()=>setOpen(true)}>Log a call</button>}
     <p role="status">{saved} calls saved in this preview</p>
-    <Link to="/v2/contacts/CON-000021">Open seeded contact</Link>
+    <Link to="/v2/contacts/CON-000021?contact_view=activity">Open seeded contact</Link>
     {open&&<DashboardCallForm onClose={()=>setOpen(false)} onSaved={()=>{setOpen(false);setSaved(value=>value+1);}}/>}
   </section>;
 }
