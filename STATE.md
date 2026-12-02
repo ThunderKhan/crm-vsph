@@ -1,6 +1,31 @@
 # VSPH CRM — current engineering state
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
+
+## Flat interface redesign (approved 2026-12-02)
+
+Branch `feat/flat-interface-redesign`, base `15fbb1e`. [Specification](docs/flat-interface-redesign.md).
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-044](docs/tickets/CRM-044-flat-dashboard.md) | IN_REVIEW | Maintainer visual acceptance; CI SUCCESS; release review pending |
+| [CRM-045](docs/tickets/CRM-045-flat-contact-detail.md) | IN_REVIEW | Maintainer visual acceptance; CI SUCCESS; release review pending |
+| [CRM-046](docs/tickets/CRM-046-flat-responsive-qa.md) | IN_REVIEW | Responsive and keyboard CI SUCCESS; independent review pending |
+| [CRM-047](docs/tickets/CRM-047-flat-release-review.md) | IN_REVIEW | Final [release audit](docs/flat-interface-release-audit.md) refreshed; visual/independent approval pending |
+
+Fork/upstream main match; CRM-043 remains reserved. Local GitHub DNS blocked; connector-only implementation. Exact sampled canvas token #F8FAFC; source diff checked; maintainer accepted both previews on 2026-12-02. CI [46834269805](https://github.com/ThunderKhan/crm-vsph/actions/runs/46834269805) SUCCESS on 6c01461 (frontend and backend); responsive and keyboard gates satisfied. Integrated source audit complete. Separate reviewer unavailable; release review and integration pending. Documentation-only handoff; check fresh branch CI before release. No production changes.
+
+### Dashboard enhancement (approved 2026-12-02)
+
+Same milestone/branch; [approved scope](docs/dashboard-enhancement.md). All enhancement automated gates satisfied; final review checkpoint.
+
+| Ticket | Status | Next action |
+| --- | --- | --- |
+| [CRM-048](docs/tickets/CRM-048-dashboard-performance-explorer.md) | IN_REVIEW | CI SUCCESS at a979b06; visual/independent review pending |
+| [CRM-049](docs/tickets/CRM-049-dashboard-action-first-work.md) | IN_REVIEW | CI SUCCESS at f81d588; visual/independent review pending |
+| [CRM-050](docs/tickets/CRM-050-dashboard-pipeline-deadlines.md) | IN_REVIEW | CI SUCCESS at cc96416; visual/independent review pending |
+
+CRM-048 CI [46837376338](https://github.com/ThunderKhan/crm-vsph/actions/runs/46837376338), CRM-049 CI [46841581412](https://github.com/ThunderKhan/crm-vsph/actions/runs/46841581412), and final enhanced application CI [46844057516](https://github.com/ThunderKhan/crm-vsph/actions/runs/46844057516) at cc96416 all SUCCESS. Final source audit refreshed; no new implementation tickets. Enhanced dashboard visual acceptance, separate reviewer approval and latest docs-only head CI remain outstanding. Local runtime unavailable; no PR/merge/deployment.
 
 Read [AGENTS.md](AGENTS.md) for standing rules, [ENGINEERING.md](ENGINEERING.md) for verification gates, and [ticket workflow](docs/tickets/README.md) for lifecycle and handoff conventions. This file is a short index of current work, not a product spec or substitute for Git, tickets, or test evidence.
 

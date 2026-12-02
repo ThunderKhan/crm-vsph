@@ -7,16 +7,39 @@ export function dashboardPeriod(daily,days,endDate) {
   const metrics=Object.fromEntries(keys.map(key=>[key,{value:current.reduce((s,r)=>s+r[key],0),prior:previous.reduce((s,r)=>s+r[key],0)}]));
   const group=days===7?1:days===30?3:days===90?10:Math.ceil(days/10);
   for(const key of keys)metrics[key].trend=[];
-  const series=[];
+  const seriesByMetric=Object.fromEntries(keys.map(key=>[key,[]]));
   for(let i=0;i<current.length;i+=group){
     const rows=current.slice(i,i+group),before=previous.slice(i,i+group);
-    for(const key of keys)metrics[key].trend.push(rows.reduce((sum,row)=>sum+row[key],0));
-    series.push({start:rows[0].date,end:rows.at(-1).date,current:rows.reduce((s,r)=>s+r.calls,0),prior:before.reduce((s,r)=>s+r.calls,0)});
+    for(const key of keys){
+      const value=rows.reduce((sum,row)=>sum+row[key],0);
+      metrics[key].trend.push(value);
+      seriesByMetric[key].push({start:rows[0].date,end:rows.at(-1).date,current:value,prior:before.reduce((sum,row)=>sum+row[key],0)});
+    }
   }
-  return {metrics,series,current,previous,group};
+  return {metrics,series:seriesByMetric.calls,seriesByMetric,current,previous,group};
 }
 export function filterDashboardTasks(tasks,filter) {
   return tasks.filter(t=>filter==="All"|| (filter==="Completed"?t.done:!t.done&&(filter==="Overdue"&&t.overdue||filter==="High priority"&&t.priority==="High")));
+}
+export function prioritizeDashboardTasks(tasks) {
+  const priority=task=>task.done?3:task.overdue?0:task.priority==="High"?1:2;
+  return [...tasks].sort((a,b)=>priority(a)-priority(b));
+}
+export function dashboardTaskWindow(tasks,filter,limit=5) {
+  if(tasks===null)return null;
+  const matching=prioritizeDashboardTasks(filterDashboardTasks(tasks,filter));
+  return {rows:matching.slice(0,limit),total:matching.length};
+}
+// The server supplies up to five upcoming records, not the entire pipeline.
+export function dashboardOpportunityPreview(items,stage=null,urgentOnly=false) {
+  if(items===null)return null;
+  const preview=[...items].sort((a,b)=>(a.closeDate||"").localeCompare(b.closeDate||"")||String(a.id).localeCompare(String(b.id))).slice(0,5);
+  return {rows:preview.filter(row=>(!stage||row.stage===stage)&&(!urgentOnly||row.urgent)),total:preview.length};
+}
+export function dashboardUrgentSummary(items,urgentCount) {
+  if(items===null)return null;
+  if(Number.isSafeInteger(urgentCount)&&urgentCount>=0)return {count:urgentCount,exact:true};
+  return {count:dashboardOpportunityPreview(items,null,true).rows.length,exact:false};
 }
 export function completeDashboardTask(data,id,occurredAt=data.activityClock) {
   if(!data.tasks?.some(t=>t.id===id&&!t.done))return data;
@@ -64,6 +87,13 @@ export function validateDashboardRange(daily,start,end) {
   return {days,endDate:end};
 }
 export const DASHBOARD_METRIC_MODULES={calls:"CONTACTS",pitches:"OPPORTUNITIES",completed:"TASKS",created:"OPPORTUNITIES"};
+export function allowedDashboardMetrics(access) {
+  return Object.keys(DASHBOARD_METRIC_MODULES).filter(key=>!!access?.[DASHBOARD_METRIC_MODULES[key]]?.view);
+}
+export function resolveDashboardMetric(requested,access) {
+  const options=allowedDashboardMetrics(access);
+  return options.includes(requested)?requested:options[0]??null;
+}
 export const DASHBOARD_MODULE_PATHS={CONTACTS:"/v2/contacts",TASKS:"/v2/tasks",OPPORTUNITIES:"/v2/opportunities"};
 export const DASHBOARD_ACTIONS=[
   {id:"call",label:"Log a call",module:"CONTACTS"},

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeDashboardFixture } from "../src/dev/dashboardPreviewFixtures.js";
 import { applyPreviewAction } from "../src/dev/dashboardPreviewActions.js";
-import { dashboardPeriod, filterDashboardTasks, completeDashboardTask, undoDashboardTask, smoothLine, sparklinePoints, dashboardWelcome, validateDashboardRange, dashboardAccess, allowedDashboardActions, dashboardTarget } from "../src/components/dashboard/dashboardModel.js";
+import { dashboardPeriod, allowedDashboardMetrics, resolveDashboardMetric, filterDashboardTasks, prioritizeDashboardTasks, dashboardTaskWindow, dashboardOpportunityPreview, dashboardUrgentSummary, completeDashboardTask, undoDashboardTask, smoothLine, sparklinePoints, dashboardWelcome, validateDashboardRange, dashboardAccess, allowedDashboardActions, dashboardTarget } from "../src/components/dashboard/dashboardModel.js";
 
 test("each period reconciles plotted totals and previous period",()=>{
   for(const role of ["bde","admin"])for(const days of [7,30,90]){
@@ -119,4 +119,86 @@ test("preview writes are permission gated, immutable and update appropriate coun
   assert.equal(opp.data.daily.at(-1).created,data.daily.at(-1).created+1);
   assert.equal(opp.data.pipeline[0].count,data.pipeline[0].count+1);
   assert.ok(applyPreviewAction(data,access,"opportunity",{title:"Bad",close:"2026-02-30"},"test",stamp).error);
+});
+
+test("every selectable metric reconciles grouped current and previous totals, including custom periods",()=>{
+  for(const role of ["bde","admin"])for(const scenario of ["populated","empty"]){
+    const {daily}=makeDashboardFixture(role,scenario);
+    for(const [days,endDate] of [[7,undefined],[30,undefined],[90,undefined],[1,daily[150].date],[14,daily[163].date]]){
+      const period=dashboardPeriod(daily,days,endDate);
+      for(const key of ["calls","pitches","completed","created"]){
+        const rows=period.seriesByMetric[key];
+        assert.equal(rows.reduce((sum,r)=>sum+r.current,0),period.metrics[key].value);
+        assert.equal(rows.reduce((sum,r)=>sum+r.prior,0),period.metrics[key].prior);
+        assert.deepEqual(rows.map(r=>r.current),period.metrics[key].trend);
+        assert.equal(rows.length,Math.ceil(days/period.group));
+        assert.equal(rows[0].start,period.current[0].date);
+        assert.equal(rows.at(-1).end,period.current.at(-1).date);
+        for(const [i,row] of rows.entries()){
+          assert.equal(row.current,period.current.slice(i*period.group,(i+1)*period.group).reduce((sum,r)=>sum+r[key],0));
+          assert.equal(row.prior,period.previous.slice(i*period.group,(i+1)*period.group).reduce((sum,r)=>sum+r[key],0));
+        }
+      }
+      assert.deepEqual(period.series,period.seriesByMetric.calls);
+    }
+  }
+});
+test("performance metric selection falls back deterministically and never selects a restricted metric",()=>{
+  const access=dashboardAccess(module=>module==="OPPORTUNITIES",()=>false,()=>false);
+  assert.deepEqual(allowedDashboardMetrics(access),["pitches","created"]);
+  assert.equal(resolveDashboardMetric("calls",access),"pitches");
+  assert.equal(resolveDashboardMetric("created",access),"created");
+  assert.equal(resolveDashboardMetric("unknown",access),"pitches");
+  assert.equal(resolveDashboardMetric("completed",dashboardAccess(()=>false,()=>false,()=>false)),null);
+  assert.equal(resolveDashboardMetric("calls",dashboardAccess(()=>true,()=>false,()=>false)),"calls");
+});
+
+test("current work priority is stable, immutable, and does not parse display dates",()=>{
+  const tasks=makeDashboardFixture("bde","large-queue").tasks;
+  const original=structuredClone(tasks);
+  const order=prioritizeDashboardTasks(tasks);
+  const bucket=t=>t.done?3:t.overdue?0:t.priority==="High"?1:2;
+  assert.deepEqual(order.map(bucket),order.map(bucket).sort((a,b)=>a-b));
+  for(let b=0;b<4;b++)assert.deepEqual(order.filter(t=>bucket(t)===b),tasks.filter(t=>bucket(t)===b));
+  assert.deepEqual(tasks,original);
+  assert.ok(order.some(t=>t.priority==="High"&&t.due==="No due date"));
+  assert.ok(order.some(t=>t.priority==="High"&&t.due==="Tomorrow"));
+});
+test("queue window bounds visible rows after filtering and preserves exact counts",()=>{
+  const tasks=makeDashboardFixture("bde","large-queue").tasks;
+  for(const filter of ["All","Overdue","High priority","Completed"]){
+    const expected=prioritizeDashboardTasks(filterDashboardTasks(tasks,filter));
+    const first=dashboardTaskWindow(tasks,filter,5);
+    assert.deepEqual(first.rows,expected.slice(0,5));
+    assert.equal(first.total,expected.length);
+    assert.equal(dashboardTaskWindow(tasks,filter,Infinity).rows.length,expected.length);
+  }
+  assert.deepEqual(dashboardTaskWindow([],"All",5),{rows:[],total:0});
+  assert.equal(dashboardTaskWindow(null,"All",5),null);
+});
+
+test("opportunity preview takes the earliest five before composing stage and urgency filters",()=>{
+  const data=makeDashboardFixture("bde","pipeline-deadlines");
+  const rows=data.opportunities;
+  const result=dashboardOpportunityPreview(rows);
+  assert.equal(result.total,5);
+  assert.equal(result.rows.length,5);
+  assert.ok(result.rows.every(row=>row.urgent));
+  assert.equal(dashboardOpportunityPreview(rows,"UNASSIGNED",true).rows.length,0);
+  assert.equal(dashboardOpportunityPreview(rows,"PITCH_DONE",true).rows.length,2);
+  assert.deepEqual(dashboardOpportunityPreview([...rows,{id:"later",stage:"UNASSIGNED",closeDate:"2026-12-20",urgent:false}],"UNASSIGNED").rows,[]);
+  assert.deepEqual(dashboardUrgentSummary(rows,data.urgentCount),{count:7,exact:true});
+  assert.deepEqual(dashboardUrgentSummary(rows,null),{count:5,exact:false});
+  assert.equal(dashboardUrgentSummary(null,7),null);
+  assert.equal(dashboardOpportunityPreview(null),null);
+  assert.deepEqual(dashboardOpportunityPreview([]),{rows:[],total:0});
+});
+test("synthetic opportunity creation updates exact urgency without changing the preview limit",()=>{
+  const data=makeDashboardFixture("bde","pipeline-deadlines");
+  const next=applyPreviewAction(data,dashboardAccess(()=>true,()=>true,()=>true),"opportunity",{title:"New closing opportunity",close:"2026-11-30"},"new-opp",data.activityClock).data;
+  assert.equal(next.urgentCount,8);
+  assert.equal(data.urgentCount,7);
+  assert.equal(dashboardOpportunityPreview(next.opportunities).rows.length,5);
+  assert.equal(dashboardOpportunityPreview(next.opportunities).rows[0].id,"new-opp");
+  assert.equal(next.pipeline.reduce((sum,row)=>sum+row.count,0),data.pipeline.reduce((sum,row)=>sum+row.count,0)+1);
 });
