@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-03
 
+## Email Template Studio redesign (approved 2026-12-03)
+
+Branch `feat/email-templates-redesign`; base `cdbaca158ff28deaaf966a86395e29d501f4a55d`. [Spec](docs/email-templates-redesign.md). CRM-054–058 reserved by parallel unified record detail milestone; allocated CRM-059–066. Connector-only (local GitHub DNS blocked). Upstream main integration authorized and performed on the feature branch only; no PR, merge into main or deployment.
+
+- [CRM-059](docs/tickets/CRM-059-email-template-library.md): IN_REVIEW — CI 47073458639 SUCCESS at ebafdcc; visual/independent review pending · Flat template library and DEV preview
+- [CRM-060](docs/tickets/CRM-060-email-template-preview.md): IN_REVIEW — CI 47075352547 SUCCESS at 647e3d4; visual/independent review pending · Interactive recipient preview
+- [CRM-061](docs/tickets/CRM-061-email-template-studio.md): IN_REVIEW — CI 47080874675 SUCCESS at 8a482fc; visual/independent review pending · Template studio and personalization
+- [CRM-062](docs/tickets/CRM-062-email-template-drafts.md): IN_REVIEW — CI 47087139482 SUCCESS at 815ec80; visual/independent review pending · Draft lifecycle and delivery protection
+- [CRM-063](docs/tickets/CRM-063-email-template-organization.md): IN_REVIEW — CI 47088963463 SUCCESS at ac006ac; visual/independent review pending · Template organization and reuse
+- [CRM-064](docs/tickets/CRM-064-html-email-redesign.md): IN_REVIEW — CI 47100929367 SUCCESS at a83dd22; visual/independent review pending · Professional HTML email redesign
+- [CRM-065](docs/tickets/CRM-065-visual-email-editor.md): IN_REVIEW — CI 47129087861 SUCCESS at 0bd322e; visual/independent review pending · Controlled visual editor and safe upgrades
+- [CRM-066](docs/tickets/CRM-066-email-template-release-review.md): IN_REVIEW — CI 47132536900 SUCCESS at 0fc11ec (468 tests); merged upstream main 89aea60 into feature branch; integrated CI, screenshot inspection and independent review pending · Integrated QA and release review
+
 ## Unified record detail redesign (approved 2026-12-03)
 
 Branch `feat/unified-record-detail-redesign`; fork and upstream main match at `cdbaca158ff28deaaf966a86395e29d501f4a55d`. [Specification](docs/record-detail-redesign.md). Local GitHub DNS blocked; connector-only. No PR, merge or deployment authorized.

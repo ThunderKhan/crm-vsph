@@ -1,4 +1,7 @@
 import { isEmail } from "./onboarding.logic.js";
+import { visualEmailBlocks,stripVisualMetadata,escapeVisualValue } from "./email-render.js";
+import {renderVisualBlocks} from "./visualTemplate.js";
+import { assertDeliveryTemplate } from "./templateLifecycle.js";
 
 const SUBJECT_BYTES = 998;
 const MESSAGE_BYTES = 1024 * 1024;
@@ -62,7 +65,7 @@ export async function prepareContactEmail({ draft = {}, user, findTemplate }) {
   finalTo = (template_vars.to || finalTo).trim();
   if (!isEmail(finalTo)) throw invalid("A valid recipient email is required.");
   const template = await findTemplate({ where: { email_template_id: template_id, tenant_fk: user.tenantFk } });
-  if (!template) throw invalid("Email template not found.", 404);
+  assertDeliveryTemplate(template);
 
   const vars = {
     contact_firstname: template_vars.contact_firstname ?? "",
@@ -78,7 +81,8 @@ export async function prepareContactEmail({ draft = {}, user, findTemplate }) {
   };
   for (const value of Object.values(vars)) stringField(value, "Template variable", VARIABLE_BYTES);
   const finalSubject = renderBounded(template.subject, vars, SUBJECT_BYTES, "Subject");
-  const html = renderBounded(template.body_html, vars, MESSAGE_BYTES, "Message");
-  const text = renderBounded(template.body_text, vars, MESSAGE_BYTES - Buffer.byteLength(html), "Message");
+  const blocks=visualEmailBlocks(template.body_html),source=stripVisualMetadata(template.body_html);
+  const html = renderBounded(source,blocks!==null?Object.fromEntries(Object.entries(vars).map(([key,value])=>[key,escapeVisualValue(value)])):vars,MESSAGE_BYTES,"Message");
+  const text = renderBounded(template.body_text||(blocks!==null?renderVisualBlocks(blocks).body_text:template.body_text), vars, MESSAGE_BYTES - Buffer.byteLength(html), "Message");
   return { from: sender, to: finalTo, subject: finalSubject, html, text };
 }

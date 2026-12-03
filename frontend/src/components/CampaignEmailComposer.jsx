@@ -1,3 +1,6 @@
+import { campaignTemplateBody } from "./template/campaignTemplateBody.js";
+import {buildEmailPreviewDocument,loadPreviewLogo} from "./contact/emailPreviewDocument.js";
+import { isReadyTemplate } from "./template/templateLibrary.js";
 import { isDevelopmentPreview } from "../utils/session.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, Loader2, Mail, Plus, Paperclip, Send, X } from "lucide-react";
@@ -8,6 +11,17 @@ import toast from "react-hot-toast";
 
 const STORAGE_KEY_TEMPLATE = "campaign_email_last_template";
 const STORAGE_KEY_SENDER = "campaign_email_last_sender";
+
+// Read persisted preferences once per mounted composer; subsequent choices
+// update React state and storage together through the existing event handlers.
+function readComposerPreference(key) {
+  if (isDevelopmentPreview()) return "";
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_MB = 10;
 
@@ -28,14 +42,13 @@ const EMPTY_TEMPLATE = { name: "", subject: "", body_html: "" };
 
 // Module-level cache so reopening the composer doesn't refetch the same data.
 const cache = {
-  templates: null,
   senders: null,
   recipients: null,
 };
 
 const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
   const [templates, setTemplates] = useState([]);
-  const [templateId, setTemplateId] = useState("");
+  const [templateId, setTemplateId] = useState(() => readComposerPreference(STORAGE_KEY_TEMPLATE));
   const [showTemplateForm, setShowTemplateForm] = useState(false);
   const [templateForm, setTemplateForm] = useState(EMPTY_TEMPLATE);
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -43,7 +56,7 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
   const [subject, setSubject] = useState("");
   const [bodyHtml, setBodyHtml] = useState("");
   const [senders, setSenders] = useState([]);
-  const [senderEmail, setSenderEmail] = useState("");
+  const [senderEmail, setSenderEmail] = useState(() => readComposerPreference(STORAGE_KEY_SENDER));
 
   const [preview, setPreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -66,28 +79,19 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
 
   useEffect(() => {
     if (!isOpen) return;
-    // Restore last-used template and sender.
-    try {
-      const savedTemplate = isDevelopmentPreview() ? null : localStorage.getItem(STORAGE_KEY_TEMPLATE);
-      const savedSender = isDevelopmentPreview() ? null : localStorage.getItem(STORAGE_KEY_SENDER);
-      if (savedTemplate) setTemplateId(savedTemplate);
-      if (savedSender) setSenderEmail(savedSender);
-    } catch {
-      // localStorage may be unavailable in private mode; ignore.
-    }
     let cancelled = false;
 
     (async () => {
-      // Use cache if available, otherwise fetch.
-      if (cache.templates) {
-        setTemplates(cache.templates);
-      } else {
-        const templateResult = await api.get("/api/email-templates");
-        if (cancelled) return;
-        if (templateResult.success) {
-          cache.templates = templateResult.data || [];
-          setTemplates(cache.templates);
-        }
+      // Eligibility may change between composer sessions; never cache templates.
+      try {
+        const templateResult=await api.get("/api/email-templates");
+        if(cancelled)return;
+        const ready=templateResult.success?(templateResult.data||[]).filter(isReadyTemplate):[];
+        setTemplates(ready);
+      }catch{
+        if(cancelled)return;
+        setTemplates([]);
+        setError("Could not load ready templates.");
       }
       if (cache.senders) {
         setSenders(cache.senders);
@@ -120,7 +124,7 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
 
   const applyTemplate = (id) => {
     persistTemplate(id);
-    const template = templates.find((item) => item.email_template_id === id);
+    const template = templates.find((item) => item.email_template_id === id && isReadyTemplate(item));
     if (template) {
       setSubject(template.subject || "");
       setBodyHtml(template.body_html || "");
@@ -140,7 +144,7 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
       if (!result.success) throw new Error(result.message || "Could not create the template.");
       const created = result.data;
       setTemplates((current) => [...current, created]);
-      setTemplateId(created.email_template_id);
+      persistTemplate(created.email_template_id);
       setSubject(created.subject || "");
       setBodyHtml(created.body_html || "");
       setTemplateForm(EMPTY_TEMPLATE);
@@ -160,10 +164,13 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
     try {
       const result = await api.post("/api/campaigns/emails/preview", {
         subject,
-        body_html: bodyHtml,
+        ...campaignTemplateBody(templates,templateId,bodyHtml),
       });
       if (!result.success) throw new Error(result.message || "Could not build the preview.");
-      setPreview(result.data);
+      const html=String(result.data?.html??"");
+      if(new TextEncoder().encode(html).byteLength>1024*1024)throw Error("This email is too large to preview.");
+      const logo=await loadPreviewLogo(html);
+      setPreview({...result.data,srcDoc:buildEmailPreviewDocument(html,logo)});
     } catch (err) {
       setPreview(null);
       setError(err.message || "Could not build the preview.");
@@ -299,7 +306,7 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
     try {
       const result = await api.post("/api/campaigns/emails/send", {
         subject,
-        body_html: bodyHtml,
+        ...campaignTemplateBody(templates,templateId,bodyHtml),
         template_id: templateId || undefined,
         sender_email: senderEmail,
         contact_ids: [...selected],
@@ -324,7 +331,8 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
     try {
       const result = await api.post("/api/campaigns/emails/test", {
         subject,
-        body_html: bodyHtml,
+        ...campaignTemplateBody(templates,templateId,bodyHtml),
+        template_id: templateId || undefined,
         sender_email: senderEmail,
         attachments: attachments.length ? attachmentPayload() : undefined,
       });
@@ -395,6 +403,7 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
               className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vsph-core-blue"
             >
               <option value="">No template — write from scratch</option>
+              {templateId&&!templates.some(t=>t.email_template_id===templateId)&&<option value={templateId} disabled>Selected template unavailable — choose another</option>}
               {templates.map((template) => (
                 <option key={template.email_template_id} value={template.email_template_id}>
                   {template.name}
@@ -543,10 +552,12 @@ const CampaignEmailComposer = ({ isOpen, onClose, onSent }) => {
               <div className="text-sm font-semibold text-vsph-navy">{preview.subject}</div>
               <iframe
                 title="Email preview"
-                srcDoc={preview.html}
+                srcDoc={preview.srcDoc}
+                referrerPolicy="no-referrer"
                 sandbox=""
                 className="w-full h-[60vh] border border-slate-200 rounded-lg bg-white"
               />
+              <p className="text-xs text-slate-600">Preview only. External images and interactive content are disabled; email clients may render differently.</p>
               <details>
                 <summary className="cursor-pointer text-xs font-semibold text-vsph-core-blue">Plain-text version</summary>
                 <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{preview.text}</pre>

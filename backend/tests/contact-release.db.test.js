@@ -1,3 +1,4 @@
+import {renderVisualBlocks} from "../src/lib/visualTemplate.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -142,6 +143,41 @@ test("contact release: authorization, atomic follow-ups, DNC, corrections and co
     assert.equal(template.status,201,JSON.stringify(template.body));
     assert.equal((await request(employee,"GET","/api/email-templates")).body.data.some(x=>x.email_template_id===template.body.data.email_template_id),true);
     assert.equal((await request(restricted,"POST","/api/emails/send",{to:"invalid"})).status,403);
+    assert.equal(template.body.data.status,"READY");
+    assert.equal(template.body.data.category,"UNCATEGORIZED");
+    const originalId=template.body.data.email_template_id;
+    const classified=await request(admin,"PUT","/api/email-templates/"+originalId,{category:"ONBOARDING",is_default:true,body_text:"  Plain text\n"});
+    assert.equal(classified.status,200,JSON.stringify(classified.body));
+    assert.equal((await request(admin,"PUT","/api/email-templates/"+originalId,{category:"INVALID"})).status,400);
+    assert.equal((await request(admin,"GET","/api/email-templates?category=INVALID")).status,400);
+    assert.equal((await request(admin,"GET","/api/email-templates?category=ONBOARDING")).body.data.some(t=>t.email_template_id===originalId),true);
+    assert.equal((await request(admin,"GET","/api/email-templates?category=FINANCE")).body.data.some(t=>t.email_template_id===originalId),false);
+    const upgradePath="/api/email-templates/"+originalId+"/visual-upgrade";
+    const snapshot=Object.fromEntries(["name","subject","body_html","body_text","status","category","is_default","updated_at"].map(k=>[k,classified.body.data[k]??null]));
+    const upgradePayload={name:"Visual upgrade",subject:"Visual",...renderVisualBlocks([{type:"paragraph",text:"Visual"}]),expected:snapshot,is_default:true,status:"READY"};
+    assert.equal((await request(restricted,"POST",upgradePath,upgradePayload)).status,403);
+    const foreignUpgrade=await request(previewForeign,"POST",upgradePath,upgradePayload);assert.ok([403,404].includes(foreignUpgrade.status));
+    const upgrade=await request(admin,"POST",upgradePath,upgradePayload);assert.equal(upgrade.status,201);assert.equal(upgrade.body.data.status,"DRAFT");assert.equal(upgrade.body.data.is_default,false);assert.notEqual(upgrade.body.data.email_template_id,originalId);
+    assert.equal((await request(admin,"GET","/api/email-templates/"+originalId)).body.data.body_html,classified.body.data.body_html);
+    assert.equal((await request(admin,"POST",upgradePath,{...upgradePayload,expected:{...snapshot,subject:"stale"}})).status,409);
+    const duplicatePath="/api/email-templates/"+originalId+"/duplicate";
+    assert.equal((await request(restricted,"POST",duplicatePath,{})).status,403);
+    assert.equal((await request(previewForeign,"POST",duplicatePath,{})).status,404);
+    const duplicate=await request(admin,"POST",duplicatePath,{is_default:true,status:"READY",category:"FINANCE"});
+    assert.equal(duplicate.status,201,JSON.stringify(duplicate.body));
+    assert.notEqual(duplicate.body.data.email_template_id,originalId);
+    assert.equal(duplicate.body.data.status,"DRAFT");assert.equal(duplicate.body.data.is_default,false);
+    assert.equal(duplicate.body.data.category,"ONBOARDING");assert.equal(duplicate.body.data.body_html,"<p>Test</p>");assert.equal(duplicate.body.data.body_text,"  Plain text\n");
+    assert.equal((await request(admin,"GET","/api/email-templates/"+originalId)).body.data.is_default,true);
+    const savedDraft=await request(admin,"POST","/api/email-templates",{status:"DRAFT"});
+    assert.equal(savedDraft.status,201,JSON.stringify(savedDraft.body));assert.equal(savedDraft.body.data.status,"DRAFT");
+    const draftId=savedDraft.body.data.email_template_id;
+    assert.equal((await request(restricted,"POST","/api/email-templates",{status:"DRAFT"})).status,403);
+    assert.equal((await request(admin,"GET","/api/email-templates")).body.data.some(x=>x.email_template_id===draftId),false);
+    assert.equal((await request(admin,"GET","/api/email-templates?include_drafts=1")).body.data.some(x=>x.email_template_id===draftId),true);
+    assert.equal((await request(previewForeign,"GET","/api/email-templates/"+draftId)).status,404);
+    assert.equal((await request(admin,"PUT","/api/email-templates/"+draftId,{status:"READY"})).status,400);
+    assert.equal((await request(admin,"PUT","/api/email-templates/"+draftId,{is_default:true})).status,400);
     const draft={to:"customer@example.test",template_id:template.body.data.email_template_id,template_vars:{contact_firstname:"Alex"}};
     const preview=await request(employee,"POST","/api/emails/preview",draft);
     assert.equal(preview.status,200,JSON.stringify(preview.body));
@@ -194,6 +230,16 @@ test("contact release: authorization, atomic follow-ups, DNC, corrections and co
         assert.equal(oversized.status,413);
       }
       assert.equal(providerCalls.length,before);
+      for(const endpoint of ["/api/emails/preview","/api/emails/send"]){
+        const denied=await request(employee,"POST",endpoint,{...draft,template_id:draftId});
+        assert.equal(denied.status,409,JSON.stringify(denied.body));
+      }
+      const campaignPayload={subject:"Hello",body_html:"<p>Hello</p>",template_id:draftId,sender_email:admin.user_email,contact_ids:[ca.contact_id]};
+      for(const endpoint of ["/api/campaigns/emails/send","/api/campaigns/emails/test"]){
+        const denied=await request(admin,"POST",endpoint,campaignPayload);
+        assert.equal(denied.status,409,JSON.stringify(denied.body));
+      }
+      assert.equal(providerCalls.length,before,"Draft delivery must not reach provider");
     } finally {
       globalThis.fetch=originalFetch;
       for (const key of envKeys) {
