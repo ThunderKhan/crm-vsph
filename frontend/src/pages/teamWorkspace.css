@@ -1,0 +1,159 @@
+/* Team-only flat canvas. Keep the shared V2 shell and creation dialogs intact. */
+.team-workspace{min-width:0;width:100%;background:transparent;color:var(--color-text-main,#172033);font-size:14px}
+.team-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-block:4px 20px}
+.team-heading h1{font-size:28px;line-height:1.25;font-weight:650}
+.team-heading button{min-height:44px}
+.team-views{display:flex;gap:24px;border-bottom:1px solid var(--color-border);margin-bottom:24px}
+.team-views button{min-height:44px;padding:0 2px;color:#526176;font-weight:550;border:0;border-bottom:2px solid transparent;background:transparent;cursor:pointer;transition:color 100ms, border-color 150ms}
+.team-views button[aria-pressed=true]{color:var(--color-vsph-core-blue);border-bottom-color:var(--color-vsph-core-blue)}
+.team-views button:hover{color:var(--color-vsph-core-blue)}
+.team-section{min-width:0;background:transparent}
+.team-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.team-table-scroll{min-width:0;max-width:100%;overflow-x:auto;position:relative}
+.team-table{width:100%;border-collapse:collapse;text-align:left;background:transparent;font-size:13px}
+.team-members-table{min-width:960px}
+.team-work-table{min-width:640px}
+.team-table-head{color:#526176;font-size:12px;background:transparent}
+.team-table thead{border-bottom:1px solid var(--color-border)}
+.team-table :is(td,th){padding:12px 10px;vertical-align:middle}
+.team-table tbody tr{border-bottom:1px solid var(--color-border);transition:background-color 100ms}
+.team-table tbody tr:hover{background:#e9eef5}
+.team-table :is(th,td):first-child{padding-inline-start:0}
+.team-table :is(th,td):last-child{padding-inline-end:0}
+.team-members-table tbody th{min-width:210px;max-width:290px}
+.team-role-select{width:100%;min-height:36px;padding:5px 8px;border:1px solid #94a3b8;border-radius:6px;background:transparent;color:#334155;font-size:13px}
+.team-link{min-height:32px;color:var(--color-vsph-core-blue);font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
+.team-status{font-size:12px;font-weight:550;white-space:nowrap}
+.team-status-active{color:#526176}
+.team-status-invited{color:#92400e}
+.team-status-inactive{color:#b91c1c}
+.team-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;padding-block:8px 24px;border-bottom:1px solid var(--color-border);margin-bottom:24px}
+.team-metric{min-width:0;font-variant-numeric:tabular-nums}
+.team-metric p:first-child{font-size:12px;letter-spacing:0;text-transform:none;color:#526176}
+.team-work-table :is(th,td):nth-child(n+2):nth-child(-n+4){text-align:right;font-variant-numeric:tabular-nums}
+.team-message{padding-block:24px;color:#526176}
+.team-workspace :is(button,select,[tabindex]):focus-visible{outline:2px solid var(--color-vsph-core-blue);outline-offset:2px}
+@media(max-width:768px){.team-heading h1{font-size:24px}.team-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.team-table-scroll{padding-bottom:8px}}
+@media(prefers-reduced-motion:reduce){.team-workspace :is(button,tr,select){transition:none!important}.team-workspace .animate-spin{animation:none!important}}
+
+/* Directory discovery: search and one status filter, no additional surfaces. */
+.team-directory{container-type:inline-size}
+.team-directory-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:4px 8px}
+.team-search{display:flex;align-items:center;gap:8px;flex:0 1 360px;min-width:0;min-height:44px;padding-inline:12px 4px;border:1px solid #8495a8;border-radius:6px;color:#526176;transition:border-color 100ms;background:transparent}
+.team-search:focus-within{outline:2px solid var(--color-vsph-core-blue);outline-offset:2px}
+.team-search>svg{flex:none}
+.team-search input{flex:1;min-width:0;width:100%;border:0;background:transparent;box-shadow:none;padding:0;font:inherit;min-height:42px;color:#172033}
+.team-search input:focus{outline:none;box-shadow:none}
+.team-search input::-webkit-search-cancel-button{appearance:none}
+.team-clear-search{display:grid;place-items:center;flex:none;width:36px;height:36px;border:0;border-radius:4px;color:#526176;background:transparent;cursor:pointer;transition:background-color 100ms,color 100ms}
+.team-clear-search:hover{background:#e2e8f0;color:var(--color-vsph-core-blue)}
+.team-filter{min-width:0;flex:0 1 auto}
+.team-filter select{min-height:44px;max-width:100%;padding:0 12px;border:1px solid #8495a8;border-radius:6px;background:transparent;color:#334155;font:inherit;cursor:pointer;transition:border-color 100ms}
+.team-filter select:hover{border-color:var(--color-vsph-core-blue)}
+.team-reset{padding-inline:8px;min-height:44px}
+.team-directory-summary{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 16px;min-height:36px;color:#526176;font-size:12px;margin-bottom:8px}
+.team-invite-review{display:inline-flex;align-items:center;gap:6px;min-height:36px}
+.team-mobile-label{display:none}
+/* Prior desktop table floor is 960px; a 32px buffer avoids edge clipping.
+   The container, not the viewport, controls reflow. Explicit table roles
+   retain semantics when the native elements use grid/block display. */
+@container (max-width:992px){
+  .team-directory-table{overflow:visible;padding-bottom:0}
+  .team-members-table{display:block;min-width:0;width:100%}
+  .team-members-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  .team-members-table tbody{display:block}
+  .team-members-table .team-member-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px;padding-block:16px;background:transparent}
+  .team-members-table .team-member-row :is(td,th){display:block;min-width:0;max-width:none;padding:0}
+  .team-members-table .team-identity{grid-column:1/-1}
+  .team-members-table .team-member-actions{grid-column:1/-1}
+  .team-row-actions{justify-content:flex-start}
+  .team-row-actions:empty{display:none}
+  .team-mobile-label{display:block;font-size:11px;font-weight:600;color:#526176;margin-bottom:4px}
+  .team-member-role .team-role-select{max-width:100%;min-height:44px}
+  .team-member-access .team-link{min-height:44px}
+  .team-member-actions button{min-height:44px}
+  .team-members-table .team-directory-state,.team-members-table .team-directory-state td{display:block;width:100%}
+}
+@container (max-width:420px){
+  .team-search{flex:1 1 100%}
+  .team-filter{flex:1 1 auto}
+  .team-filter select{width:100%}
+  .team-members-table .team-member-row{gap:12px 10px}
+  .team-search input,.team-filter select{font-size:16px}
+}
+@container (max-width:300px){
+  .team-members-table .team-member-row{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.team-search,.team-clear-search,.team-filter select{transition:none}}
+
+/* Lifecycle actions: native top-layer popover avoids clipping by the table. */
+.team-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.team-more,.team-resend{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:6px;cursor:pointer;color:#334155;background:transparent;transition:background-color 100ms,color 100ms,transform 150ms cubic-bezier(.23,1,.32,1)}
+.team-more{width:36px;border:1px solid transparent}
+.team-resend{padding:0 8px;border:1px solid #8495a8;font-size:12px;font-weight:550}
+.team-more:hover,.team-more[aria-expanded=true],.team-resend:hover{background:#e2e8f0;color:var(--color-vsph-core-blue)}
+.team-more:active:not(:disabled),.team-resend:active:not(:disabled){transform:scale(.96)}
+.team-workspace button:disabled{cursor:not-allowed;opacity:.6}
+.team-no-action{color:#64748b;padding-inline:12px}
+.team-action-popover{position:fixed;inset:auto;margin:0;padding:4px;border:1px solid #94a3b8;border-radius:6px;background:#F5F7FB;color:#172033;max-width:calc(100vw - 24px);overflow:auto;max-height:calc(100dvh - 24px)}
+.team-action-popover:popover-open{animation:team-menu-in 120ms cubic-bezier(.23,1,.32,1);transform-origin:top right}
+.team-action-popover button{width:100%;min-height:44px;display:flex;align-items:center;gap:9px;text-align:start;padding:8px 10px;border:0;background:transparent;border-radius:4px;font-size:13px;cursor:pointer;transition:background-color 100ms}
+.team-action-popover button:hover{background:#e2e8f0}
+.team-action-popover .team-action-danger{color:#b91c1c}
+.team-action-popover .team-action-danger:hover{background:#fce8e8}
+.team-action-popover button:focus-visible{outline:2px solid var(--color-vsph-core-blue);outline-offset:-2px}
+.team-lifecycle-form{display:grid;gap:16px;padding:20px 24px;font-size:14px;color:#334155}
+.team-dialog-identity{overflow-wrap:anywhere}
+.team-operation-warning,.team-operation-error{padding:10px 12px;border-inline-start:2px solid #92400e;color:#92400e;font-size:13px;overflow-wrap:anywhere}
+.team-operation-error{border-color:#b91c1c;color:#b91c1c}
+.team-operation-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--color-border);margin-bottom:16px;color:#92400e;font-size:13px;overflow-wrap:anywhere}
+.team-operation-notice span{min-width:0}
+@keyframes team-menu-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+@container (max-width:992px){.team-row-actions{justify-content:flex-start}.team-more{width:44px;min-height:44px}.team-resend{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.team-more,.team-resend,.team-action-popover button{transition:none}.team-action-popover:popover-open{animation:none}.team-more:active:not(:disabled),.team-resend:active:not(:disabled){transform:none}}
+
+/* Work progress: factual counts, separate progress measures and a contained comparison. */
+.team-progress{min-width:0;container-type:inline-size}
+.team-work-heading{align-items:flex-start;flex-wrap:wrap;margin-bottom:24px}
+.team-work-heading p,.team-work-note{font-size:12px;color:#526176;line-height:1.6}
+.team-work-refresh{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:8px 12px;border:1px solid #8495a8;border-radius:6px;color:#334155;font-size:13px;background:transparent;transition:background-color 100ms,color 100ms}
+.team-work-refresh:not(:disabled):hover{background:#e2e8f0;color:var(--color-vsph-core-blue)}
+.team-progress .team-metrics{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-bottom:0;padding-block:0 20px}
+.team-metric dt,.team-work-rates dt{font-size:12px;color:#526176;font-weight:500}
+.team-metric dd{font-size:24px;font-weight:650;color:var(--color-vsph-navy);margin-top:4px;font-variant-numeric:tabular-nums}
+.team-work-rates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;padding-block:20px;border-bottom:1px solid var(--color-border)}
+.team-work-rates>div{min-width:0}
+.team-work-rates dd{font-size:30px;font-weight:650;color:var(--color-vsph-navy);font-variant-numeric:tabular-nums}
+.team-work-rates p{font-size:12px;color:#526176;margin-top:4px}
+.team-work-rates .team-work-rate{max-width:240px;margin-block:6px}
+.team-work-rates .team-work-rate>span:last-child{display:none}
+.team-work-rate{display:flex;gap:8px;align-items:center;min-width:100px;font-variant-numeric:tabular-nums}
+.team-work-track{height:6px;flex:1;min-width:36px;border-radius:4px;background:#dbe3ed;overflow:hidden}
+.team-work-track>span{display:block;height:100%;background:var(--color-vsph-core-blue);border-radius:4px}
+.team-work-numeric{text-align:right;font-variant-numeric:tabular-nums}
+.team-work-table{min-width:740px}
+.team-work-table thead th:last-child{text-align:right}
+.team-work-table .team-work-person{font-weight:600;color:var(--color-vsph-navy);max-width:240px;overflow-wrap:anywhere}
+.team-progress .team-overdue{color:#b91c1c;font-weight:600}
+.team-work-note{margin-block:10px 24px}
+.team-work-scroll:focus-visible{outline-offset:-2px}
+@container (max-width:650px){.team-progress .team-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 12px}}
+@container (max-width:360px){.team-progress .team-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.team-work-rates{grid-template-columns:minmax(0,1fr);gap:18px}}
+@media(prefers-reduced-motion:reduce){.team-work-refresh{transition:none}}
+
+/* Integrated QA: keep small lifecycle confirmations content-sized, including
+   when fixed-position inset rules would otherwise stretch the dialog. */
+.creation-surface[data-variant="instant"]:has(.team-lifecycle-form){height:fit-content;max-height:calc(100dvh - 32px)}
+.creation-surface[data-variant="instant"]:has(.team-lifecycle-form) .creation-shell{height:fit-content;max-height:calc(100dvh - 32px)}
+.creation-surface[data-variant="instant"]:has(.team-lifecycle-form) .creation-header>div{min-width:0;overflow-wrap:anywhere}
+.creation-surface[data-variant="instant"]:has(.team-lifecycle-form) .creation-close{flex-shrink:0}
+@media(max-width:420px){.team-lifecycle-form{padding:16px}.team-lifecycle-form select{font-size:16px}}
+/* Keep the review from obscuring focused controls and permit user agents'
+   own high-contrast colors. */
+.team-workspace :focus-visible{scroll-margin-block:12px}
+.creation-surface[data-variant="team"] .creation-body{scroll-padding-block:12px}
+@media(forced-colors:active){.team-views button[aria-pressed=true]{border-bottom-color:Highlight}.team-workspace :is(button,select,[tabindex]):focus-visible{outline-color:Highlight}}
+
+/* Indicate deliberately contained comparative-table overflow at narrow widths. */
+.team-work-scroll-hint{display:none;font-size:12px;color:#526176;margin-bottom:8px}
+@container (max-width:739px){.team-work-scroll-hint{display:block}}

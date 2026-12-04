@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Ban, Check, CheckCircle2, Copy, Loader2, Mail, RefreshCw, ShieldCheck, UserPlus, Users, BarChart3,
+  Copy, Loader2, Mail, ShieldCheck, UserPlus, Search, X,
 } from 'lucide-react'
 import Button from '../components/ui/Button'
 import InviteEmployeeModal from '../components/modals/InviteEmployeeModal'
@@ -10,40 +10,56 @@ import { api } from '../utils/api'
 import { readSessionValue } from '../utils/session.js'
 import { mayManageEmployee } from '../components/team/accessDraft.js'
 import toast from 'react-hot-toast'
+import { initialsOf } from '../utils/profile'
+import { memberStatus, memberCounts, filterMembers } from '../components/team/memberDirectory.js'
+import { memberLifecycleOptions, lifecyclePatch, mergeLifecycleResult } from '../components/team/memberLifecycle.js'
+import MemberActions from '../components/team/MemberActions'
+import MemberLifecycleDialog from '../components/team/MemberLifecycleDialog'
+import TeamWorkProgress from '../components/team/TeamWorkProgress'
+import './teamWorkspace.css'
 
-const EMPLOYEE_ROLES = ['USER', 'SALES', 'DATA', 'PRODUCTION', 'SPONSORSHIP', 'OPERATION']
-const OWNER_ROLES = ['ADMIN', ...EMPLOYEE_ROLES]
 const roleLabel = (employee) =>
   employee.user_is_tenant_owner ? 'Organization Super Admin' : userRoleLabel(employee.user_role)
 
 const Team = () => {
   const currentUserId = readSessionValue('vsph_user_id')
-  const isOwner = currentOrgRole() === 'ORG_SUPER_ADMIN'
-  const canManage = ['ORG_ADMIN', 'ORG_SUPER_ADMIN'].includes(currentOrgRole())
-  const ROLES = isOwner ? OWNER_ROLES : EMPLOYEE_ROLES
+  const actorRole = currentOrgRole()
+  const canManage = ['ORG_ADMIN', 'ORG_SUPER_ADMIN'].includes(actorRole)
 
   const [employees, setEmployees] = useState([])
-  const [work, setWork] = useState(null)
+  const [view, setView] = useState('members')
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const searchRef = useRef(null)
+  const statusRef = useRef(null)
+  const [directoryError, setDirectoryError] = useState('')
+  const retryLock = useRef(false)
   const [loading, setLoading] = useState(canManage)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [accessFor, setAccessFor] = useState(null)
   const [devLink, setDevLink] = useState('')
-  const [busyId, setBusyId] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const operationLock = useRef(false)
+  const loadSequence = useRef(0)
+  const actionTrigger = useRef(null)
+  const [lifecycle, setLifecycle] = useState(null)
+  const [operationNotice, setOperationNotice] = useState('')
 
   const fetchEmployees = async () => {
+    const sequence = ++loadSequence.current
     try {
-      const [res, metrics] = await Promise.all([
-        api.get('/api/organization/employees'),
-        api.get('/api/dashboard/metrics').catch(() => null),
-      ])
-      if (res.success) setEmployees(res.data)
-      else toast.error(res.message || 'Could not load employees')
-      if (metrics?.success) setWork(metrics.data?.work || null)
+      setDirectoryError('')
+      const res = await api.get('/api/organization/employees')
+      if (sequence !== loadSequence.current) return false
+      if (res.success && Array.isArray(res.data)) setEmployees(res.data)
+      else setDirectoryError(res.message || 'Could not load employees')
+      return Boolean(res.success && Array.isArray(res.data))
     } catch (err) {
       console.error('Error fetching employees:', err)
-      toast.error('Could not load employees')
+      if (sequence === loadSequence.current) setDirectoryError('Could not load employees')
+      return false
     } finally {
-      setLoading(false)
+      if (sequence === loadSequence.current) setLoading(false)
     }
   }
 
@@ -53,6 +69,17 @@ const Team = () => {
     if (canManage) fetchEmployees()
   }, [canManage])
 
+  const retryDirectory = async () => {
+    if (retryLock.current) return
+    retryLock.current = true
+    setLoading(true)
+    try { await fetchEmployees() }
+    finally {
+      retryLock.current = false
+      requestAnimationFrame(() => searchRef.current?.focus({preventScroll:true}))
+    }
+  }
+
   // The PATCH response contains authoritative grants. Update the row before
   // closing the editor, so immediate reopening never captures the old grants.
   const applySavedAccess = (updated) => {
@@ -61,33 +88,59 @@ const Team = () => {
       ? { ...employee, ...updated } : employee));
   };
 
-  const updateEmployee = async (employee, patch) => {
-    setBusyId(employee.user_id)
+  const openLifecycle = (kind, employee, trigger) => {
+    if (operationLock.current) return
+    actionTrigger.current = trigger
+    setLifecycle({kind, employee})
+  }
+  const closeLifecycle = () => {
+    setLifecycle(null)
+    const trigger = actionTrigger.current
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus({preventScroll:true})
+      else searchRef.current?.focus()
+    })
+  }
+  const updateEmployee = async (kind, role) => {
+    if (operationLock.current) throw Error('Another employee operation is in progress.')
+    const employee = employees.find(item => item.user_id === lifecycle?.employee.user_id)
+    if (!employee || employee.user_role !== lifecycle.employee.user_role || employee.user_status !== lifecycle.employee.user_status) throw Error('Employee details changed. Close this dialog and review the current record.')
+    const patch = lifecyclePatch(memberLifecycleOptions(currentOrgRole(),currentUserId,employee),employee,kind,role)
+    if (!patch) throw Error('This change is not permitted or is no longer applicable.')
+    operationLock.current = true
+    setBusy({id:employee.user_id,kind})
+    setOperationNotice('')
     try {
       const res = await api.patch(`/api/organization/employees/${employee.user_id}`, patch)
-      if (!res.success) throw new Error(res.message || 'Could not update employee')
+      if (!res.success) throw Error(res.message || 'Could not update employee')
+      if (res.data?.user_id === employee.user_id) {
+        setEmployees(previous => previous.map(item => item.user_id === employee.user_id ? mergeLifecycleResult(item,res.data,patch) : item))
+      }
       toast.success('Employee updated')
-      fetchEmployees()
-    } catch (err) {
-      toast.error(err.message || 'Could not update employee')
+      if (!await fetchEmployees()) setOperationNotice('Employee updated, but the directory could not be refreshed. Retry loading before making another change.')
     } finally {
-      setBusyId(null)
+      operationLock.current = false
+      setBusy(null)
     }
   }
-
   const resend = async (employee) => {
-    setBusyId(employee.user_id)
+    const target = employees.find(item => item.user_id === employee.user_id)
+    if (operationLock.current || !memberLifecycleOptions(currentOrgRole(),currentUserId,target).resend) return
+    operationLock.current = true
+    setBusy({id:employee.user_id,kind:'resend'})
+    setOperationNotice('')
     try {
       const res = await api.post(`/api/organization/employees/${employee.user_id}/resend-invite`, {})
-      if (!res.success) throw new Error(res.message || 'Could not resend invitation')
+      if (!res.success) throw Error(res.message || 'Could not resend invitation')
       if (res.data?.devInvitationUrl) setDevLink(res.data.devInvitationUrl)
-      if (res.warnings?.length) toast.error(res.warnings.join(' '))
-      toast.success('Invitation resent')
-      fetchEmployees()
+      if (res.warnings?.length) setOperationNotice('Invitation renewed, but email delivery could not be confirmed. '+res.warnings.join(' '))
+      else toast.success('Invitation resent')
+      if (!await fetchEmployees()) setOperationNotice(previous => [previous,'Invitation renewed, but the directory could not be refreshed. Retry loading.'].filter(Boolean).join(' '))
     } catch (err) {
-      toast.error(err.message || 'Could not resend invitation')
+      setOperationNotice(err.message || 'Could not resend invitation')
     } finally {
-      setBusyId(null)
+      operationLock.current = false
+      setBusy(null)
     }
   }
 
@@ -98,8 +151,8 @@ const Team = () => {
 
   if (!canManage) {
     return (
-      <div className="p-8 bg-page-bg">
-        <div className="card border-border p-8 max-w-xl mx-auto">
+      <div className="team-workspace">
+        <div className="py-8 max-w-xl">
           <ShieldCheck size={32} className="text-slate-300" />
           <h1 className="text-sidebar text-xl font-semibold mt-4">Administrator access required</h1>
           <p className="text-secondary text-sm mt-2">
@@ -110,6 +163,14 @@ const Team = () => {
     )
   }
 
+  const counts = memberCounts(employees)
+  const visibleMembers = filterMembers(employees, query, statusFilter)
+  const hasFilters = query.trim() !== '' || statusFilter !== 'all'
+  const resetFilters = () => {
+    setQuery('')
+    setStatusFilter('all')
+    searchRef.current?.focus()
+  }
   const accessLabel = (employee) => {
     if (employee.user_is_tenant_owner || employee.modules === null) return 'All modules'
     if (!employee.modules?.length) return 'Dashboard only'
@@ -118,232 +179,171 @@ const Team = () => {
   }
 
   return (
-    <div className="flex flex-col h-full bg-page-bg animate-fade-in">
+    <div className="team-workspace">
       {/* Page Header */}
-      <div className="flex items-center justify-between px-8 py-6 surface border-b border-border shrink-0">
+      <div className="team-heading">
         <div>
           <h1 className="text-sidebar text-2xl font-bold tracking-tight">Team</h1>
           <p className="text-secondary text-sm font-medium mt-0.5">
-            People in your organization who can sign in to CRM.
+            Manage people, permissions and team workload.
           </p>
         </div>
-        <Button variant="primary" size="sm" className="gap-2 font-semibold" onClick={() => setInviteOpen(true)}>
+        <Button variant="primary" size="sm" className="gap-2 font-semibold" disabled={Boolean(busy)} onClick={() => setInviteOpen(true)}>
           <UserPlus size={16} /> Invite employee
         </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-8">
+      <nav className="team-views" aria-label="Team views">
+        <button type="button" aria-pressed={view === 'members'} onClick={() => setView('members')}>Members</button>
+        <button type="button" aria-pressed={view === 'work'} onClick={() => setView('work')}>Work progress</button>
+      </nav>
+      <div className="team-content">
         {devLink && (
-          <div className="mb-5 flex items-start gap-3 rounded-xl bg-[#F7FBFF] border border-[#CFE1F1] p-4">
+          <div className="mb-5 flex items-start gap-3 border-b border-border py-4">
             <div className="flex-1 min-w-0">
               <p className="text-[11px] font-bold tracking-[0.12em] text-vsph-core-blue">DEVELOPMENT INVITATION LINK</p>
               <code className="block text-xs break-all text-sidebar mt-1">{devLink}</code>
             </div>
-            <button onClick={copyDevLink} className="p-2 rounded-lg text-slate-500 hover:text-vsph-core-blue" title="Copy link">
+            <button onClick={copyDevLink} className="p-2 rounded-lg text-slate-500 hover:text-vsph-core-blue" aria-label="Copy development invitation link" title="Copy link">
               <Copy size={16} />
             </button>
           </div>
         )}
 
-        {work && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
-            {[
-              { label: 'Total tasks', value: work.total },
-              { label: 'To do', value: work.byStatus?.TODO || 0 },
-              { label: 'In progress', value: work.byStatus?.IN_PROGRESS || 0 },
-              { label: 'Blocked', value: work.byStatus?.BLOCKED || 0 },
-              { label: 'Overdue', value: work.overdue },
-              { label: 'Avg progress', value: `${work.averageProgress}%` },
-            ].map((tile) => (
-              <div key={tile.label} className="card border-border p-4">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-secondary">{tile.label}</p>
-                <p className="text-xl font-bold text-sidebar mt-1">{tile.value}</p>
-              </div>
-            ))}
-          </div>
-        )}
+        {view === 'work' && <TeamWorkProgress />}
 
-        {work?.byUser?.length > 0 && (
-          <div className="card border-border mb-5">
-            <div className="flex items-center gap-2 p-5 border-b border-border">
-              <BarChart3 size={18} className="text-vsph-core-blue" />
-              <h2 className="text-sidebar text-lg font-semibold">Work progress</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead>
-                  <tr className="bg-surface text-[#475569] text-xs">
-                    <th className="px-5 py-3 font-semibold">Person</th>
-                    <th className="px-5 py-3 font-semibold">Tasks</th>
-                    <th className="px-5 py-3 font-semibold">Completed</th>
-                    <th className="px-5 py-3 font-semibold">Overdue</th>
-                    <th className="px-5 py-3 font-semibold">Average progress</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {work.byUser.map((row) => (
-                    <tr key={row.user_id || 'unassigned'} className="hover:bg-vsph-light-blue/20">
-                      <td className="px-5 py-3 font-semibold text-sidebar">{row.user_name}</td>
-                      <td className="px-5 py-3 text-slate-600">{row.total}</td>
-                      <td className="px-5 py-3 text-slate-600">{row.completed}</td>
-                      <td className="px-5 py-3 text-slate-600">{row.overdue}</td>
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="h-1.5 w-28 rounded-full bg-slate-200 overflow-hidden">
-                            <div className="h-full rounded-full bg-vsph-core-blue" style={{ width: `${row.averageProgress}%` }} />
-                          </div>
-                          <span className="text-xs font-semibold text-slate-600">{row.averageProgress}%</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        {operationNotice && <div className="team-operation-notice" role="alert"><span>{operationNotice}</span><button type="button" className="team-more" aria-label="Dismiss operation message" onClick={()=>setOperationNotice('')}><X size={16} aria-hidden="true"/></button></div>}
+        {view === 'members' && <section aria-label="Members" className="team-section team-directory">
+          <div className="team-section-heading">
+            <h2 className="text-sidebar text-lg font-semibold">Employees</h2>
+            
           </div>
-        )}
-
-        <div className="card border-border">
-          <div className="flex items-center justify-between p-5 border-b border-border">
-            <div className="flex items-center gap-2">
-              <Users size={18} className="text-vsph-core-blue" />
-              <h2 className="text-sidebar text-lg font-semibold">Employees</h2>
+          <div className="team-directory-toolbar">
+            <div className="team-search">
+              <label className="sr-only" htmlFor="team-member-search">Search by name or email</label>
+              <Search size={16} aria-hidden="true" />
+              <input id="team-member-search" ref={searchRef} type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by name or email" autoComplete="off" />
+              {query !== '' && <button type="button" className="team-clear-search" aria-label="Clear search" onClick={() => { setQuery(''); searchRef.current?.focus() }}><X size={16} aria-hidden="true" /></button>}
             </div>
-            <span className="text-xs text-secondary">{employees.length} total</span>
+            <div className="team-filter">
+              <label className="sr-only" htmlFor="team-member-status">Member status</label>
+              <select id="team-member-status" ref={statusRef} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                {[['all','All members'],['active','Active'],['invited','Invited'],['inactive','Inactive']].map(([value,label]) =>
+                  <option key={value} value={value}>{label}{!loading && !directoryError ? ' (' + counts[value] + ')' : ''}</option>
+                )}
+              </select>
+            </div>
+            {hasFilters && <button type="button" className="team-link team-reset" onClick={resetFilters}>Clear filters</button>}
+          </div>
+          <div className="team-directory-summary">
+            <p role="status" aria-live="polite" aria-atomic="true">{!loading && !directoryError ? (hasFilters ? visibleMembers.length + ' of ' + counts.all : counts.all) + (counts.all === 1 && !hasFilters ? ' member' : ' members') : ''}</p>
+            {!loading && !directoryError && counts.invited > 0 && statusFilter !== 'invited' && <button type="button" className="team-link team-invite-review" onClick={() => { setQuery(''); setStatusFilter('invited'); statusRef.current?.focus() }}><Mail size={14} aria-hidden="true" /> Review {counts.invited} pending {counts.invited === 1 ? 'invitation' : 'invitations'}</button>}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
-              <thead>
-                <tr className="bg-surface text-[#475569] text-xs">
-                  <th className="px-5 py-3 font-semibold">Employee</th>
-                  <th className="px-5 py-3 font-semibold">Role</th>
-                  <th className="px-5 py-3 font-semibold">Department</th>
-                  <th className="px-5 py-3 font-semibold">Module access</th>
-                  <th className="px-5 py-3 font-semibold">Status</th>
-                  <th className="px-5 py-3 font-semibold text-right">Actions</th>
+          <div className="team-table-scroll team-directory-table">
+            <table role="table" className="team-table team-members-table" aria-label="Employee directory">
+              <thead role="rowgroup">
+                <tr role="row" className="team-table-head">
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold">Employee</th>
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold">Role</th>
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold">Department</th>
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold">Module access</th>
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold">Status</th>
+                  <th role="columnheader" scope="col" className="px-5 py-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody role="rowgroup" className="divide-y divide-border">
                 {loading ? (
-                  <tr>
-                    <td colSpan="6" className="py-14 text-center text-secondary">
-                      <Loader2 size={24} className="animate-spin text-vsph-core-blue mx-auto mb-2" />
-                      Loading employees...
+                  <tr role="row" className="team-directory-state">
+                    <td role="cell" colSpan="6" className="py-14 text-center text-secondary">
+                      <Loader2 size={24} className="animate-spin text-vsph-core-blue mx-auto mb-2" aria-hidden="true" />
+                      <span role="status">Loading employees...</span>
                     </td>
                   </tr>
+                ) : directoryError ? (
+                  <tr role="row" className="team-directory-state"><td role="cell" colSpan="6" className="py-10 text-center"><p role="alert">{directoryError}</p><button type="button" className="team-link mt-2" onClick={retryDirectory}>Retry</button></td></tr>
                 ) : employees.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" className="py-14 text-center text-secondary">
+                  <tr role="row" className="team-directory-state">
+                    <td role="cell" colSpan="6" className="py-14 text-center text-secondary">
                       <Mail size={24} className="text-slate-300 mx-auto mb-3" />
                       No employees yet. Invite your first team member.
                     </td>
                   </tr>
+                ) : visibleMembers.length === 0 ? (
+                  <tr role="row" className="team-directory-state"><td role="cell" colSpan="6" className="py-10 text-center">
+                    <Search size={22} className="mx-auto mb-2 text-slate-500" aria-hidden="true" />
+                    <p className="font-semibold text-sidebar">No matching members</p>
+                    <p className="text-secondary mt-1">No employees match the current search and status filter.</p>
+                    <button type="button" className="team-link mt-2" onClick={resetFilters}>Reset search and status</button>
+                  </td></tr>
                 ) : (
-                  employees.map((employee) => {
+                  visibleMembers.map((employee) => {
                     const isSelf = employee.user_id === currentUserId
-                    const pending = Boolean(employee.pendingInvitation)
-                    const busy = busyId === employee.user_id
+                    const pending = memberStatus(employee) === 'invited'
+                    const options = memberLifecycleOptions(actorRole,currentUserId,employee)
                     return (
-                      <tr key={employee.user_id} className="hover:bg-vsph-light-blue/20 transition-colors">
-                        <td className="px-5 py-4">
+                      <tr role="row" key={employee.user_id} className="team-member-row">
+                        <th role="rowheader" scope="row" className="team-identity px-5 py-4 font-normal text-left">
                           <div className="flex items-center gap-3">
-                            <span className="w-9 h-9 rounded-full bg-vsph-light-blue/20 text-vsph-core-blue grid place-items-center font-bold text-xs shrink-0">
-                              {(employee.user_name || employee.user_email || 'U').substring(0, 2).toUpperCase()}
+                            <span aria-hidden="true" className="w-9 h-9 rounded-full bg-vsph-light-blue/20 text-vsph-core-blue grid place-items-center font-bold text-xs shrink-0">
+                              {initialsOf(employee.user_name || employee.user_email || 'U')}
                             </span>
                             <div className="min-w-0">
-                              <span className="block font-semibold text-sidebar truncate">
+                              <span className="block font-semibold text-sidebar break-words">
                                 {employee.user_name}
                                 {employee.user_is_tenant_owner && (
                                   <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
                                     <ShieldCheck size={11} /> Owner
                                   </span>
                                 )}
-                                {isSelf && <span className="ml-2 text-[10px] font-bold text-slate-400">YOU</span>}
+                                {isSelf && <span className="ml-2 text-[10px] font-bold text-slate-600">YOU</span>}
                               </span>
-                              <span className="block text-xs text-slate-500 truncate">{employee.user_email}</span>
+                              <span className="block text-xs text-slate-600 break-all">{employee.user_email}</span>
                             </div>
                           </div>
+                        </th>
+                        <td role="cell" className="team-member-role px-5 py-4">
+                          <span className="team-mobile-label" aria-hidden="true">Role</span>
+                          <span className="text-xs font-medium text-sidebar">{roleLabel(employee)}</span>
                         </td>
-                        <td className="px-5 py-4">
-                          {employee.user_is_tenant_owner || isSelf || (employee.user_role === 'ADMIN' && !isOwner) ? (
-                            <span className="text-xs font-medium text-sidebar">{roleLabel(employee)}</span>
-                          ) : (
-                            <select
-                              value={employee.user_role}
-                              disabled={busy}
-                              onChange={(e) => updateEmployee(employee, { user_role: e.target.value })}
-                              className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:ring-2 focus:ring-vsph-core-blue focus:border-vsph-core-blue"
-                            >
-                              {ROLES.map((r) => <option key={r} value={r}>{userRoleLabel(r)}</option>)}
-                            </select>
-                          )}
+                        <td role="cell" className="team-member-department px-5 py-4 text-slate-600 text-xs">
+                          <span className="team-mobile-label" aria-hidden="true">Department</span>
+                          <span>{employee.user_department?.replace(/_/g, ' ') || '—'}</span>
                         </td>
-                        <td className="px-5 py-4 text-slate-600 text-xs">
-                          {employee.user_department?.replace(/_/g, ' ') || '—'}
-                        </td>
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-slate-600">{accessLabel(employee)}</span>
+                        <td role="cell" className="team-member-access px-5 py-4">
+                          <span className="team-mobile-label" aria-hidden="true">Module access</span>
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <span className="text-xs text-slate-600">{employee.user_role==='ADMIN' && employee.modules!==null && !employee.user_is_tenant_owner ? <><span className="block">All modules (admin)</span><span className="block">Stored: {accessLabel(employee)}</span></> : accessLabel(employee)}</span>
                             {mayManageEmployee(currentOrgRole(),employee) && (
                               <button
                                 aria-label={'Manage access for '+employee.user_name}
+                                disabled={Boolean(busy)}
                                 onClick={() => setAccessFor(employee)}
-                                className="text-[11px] font-semibold text-vsph-core-blue hover:underline"
+                                className="team-link"
                               >
-                                Manage
+                                Manage access
                               </button>
                             )}
                           </div>
                         </td>
-                        <td className="px-5 py-4">
+                        <td role="cell" className="team-member-status px-5 py-4">
+                          <span className="team-mobile-label" aria-hidden="true">Status</span>
                           {pending ? (
-                            <span className="inline-flex px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-50 text-amber-700">
+                            <span className="team-status team-status-invited">
                               Invited
                             </span>
                           ) : employee.user_status ? (
-                            <span className="inline-flex px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700">
+                            <span className="team-status team-status-active">
                               Active
                             </span>
                           ) : (
-                            <span className="inline-flex px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-50 text-rose-700">
+                            <span className="team-status team-status-inactive">
                               Inactive
                             </span>
                           )}
                         </td>
-                        <td className="px-5 py-4">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {pending && mayManageEmployee(currentOrgRole(),employee) && (
-                              <button
-                                onClick={() => resend(employee)}
-                                disabled={busy}
-                                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border text-xs font-semibold text-sidebar hover:border-vsph-core-blue hover:text-vsph-core-blue disabled:opacity-50"
-                                title="Resend invitation"
-                              >
-                                <RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> Resend
-                              </button>
-                            )}
-                            {!employee.user_is_tenant_owner && !isSelf && !(employee.user_role === 'ADMIN' && !isOwner) && (
-                              <button
-                                onClick={() => updateEmployee(employee, { user_status: !employee.user_status })}
-                                disabled={busy}
-                                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-xs font-semibold disabled:opacity-50 ${
-                                  employee.user_status
-                                    ? 'border-border text-rose-600 hover:bg-rose-50'
-                                    : 'border-border text-emerald-700 hover:bg-emerald-50'
-                                }`}
-                                title={employee.user_status ? 'Deactivate employee' : 'Activate employee'}
-                              >
-                                {employee.user_status ? <Ban size={14} /> : <Check size={14} />}
-                                {employee.user_status ? 'Deactivate' : 'Activate'}
-                              </button>
-                            )}
-                            {!pending && employee.user_status && !employee.user_is_tenant_owner && !isSelf && (
-                              <span className="p-2 text-emerald-500" title="Account active">
-                                <CheckCircle2 size={16} />
-                              </span>
-                            )}
-                          </div>
+                        <td role="cell" className="team-member-actions px-5 py-4">
+                          <MemberActions employee={employee} options={options} busy={busy?.id===employee.user_id?busy.kind:null} disabled={Boolean(busy)} onEdit={openLifecycle} onResend={resend}/>
                         </td>
                       </tr>
                     )
@@ -352,13 +352,14 @@ const Team = () => {
               </tbody>
             </table>
           </div>
-        </div>
+        </section>}
 
-        <p className="text-xs text-secondary mt-4">
+        {view === 'members' && <p className="text-xs text-secondary mt-4">
           Employees only see this organization's CRM data, and only the modules you assign. Platform-level roles cannot be granted here.
-        </p>
+        </p>}
       </div>
 
+      {lifecycle && <MemberLifecycleDialog key={lifecycle.employee.user_id+':'+lifecycle.kind} employee={lifecycle.employee} kind={lifecycle.kind} options={memberLifecycleOptions(actorRole,currentUserId,lifecycle.employee)} onSubmit={updateEmployee} onClose={closeLifecycle}/>}
       {inviteOpen && (
         <InviteEmployeeModal isOpen onClose={() => setInviteOpen(false)} onSaved={fetchEmployees} />
       )}
