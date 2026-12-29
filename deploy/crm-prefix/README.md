@@ -23,6 +23,10 @@ Use the same static asset set and runtime metadata; only the Worker script chang
 
 Before attaching any new route, smoke the new version on the current /crm route (without enabling workers.dev/previews). After attaching, verify exact root plus query, root HEAD, one incoming GET/HEAD legacy URL from each route family, exact path/query in Location, prefixed target, legacy sibling fallback, bare /api not redirected, 401 protected CRM API/no records, old public email logo, LMS and apex unchanged. Do not use real credentials or mutations. Remove only newly added routes and restore the prior verified Worker version if the follow-up fails; leave Pages/DNS and the original /crm route intact.
 
+## Legacy login retirement candidate
+
+This follow-up retires only the unprefixed `/v2/login` and `/V2/login` families (including role aliases). GET/HEAD redirects temporarily to the exact root `/` with no query, so legacy login links no longer open CRM sign-in. The namespaced `/crm/v2/login`, invitation links with tokens, other legacy routes, methods, DNS, and assets remain unchanged. Existing Worker routes suffice; no hostname-wide route is needed. Deploy only after this candidate is merged into upstream main and approved; smoke legacy login variants, the canonical login and invitation routing, the exact root, and API status/cache behavior. The current root query-string limitation still applies to direct requests to `/?…`.
+
 ## Rebuild and test
 
 Use Node 22 and the locked frontend dependencies; from the repository root:
