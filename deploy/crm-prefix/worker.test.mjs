@@ -116,12 +116,32 @@ test("API preflights/statuses are not SPA, unexpected redirects and errors fail 
   assert.equal((await handleRequest(req("/crm/api/users/me"), env, async () => { throw Error("fixture"); })).status, 502);
 });
 
-test("legacy UI reads redirect to the prefixed CRM without losing paths or queries", async () => {
+test("retired legacy login links lead only to the root launcher", async () => {
   const paths = [
+    "/v2/login", "/v2/login/", "/V2/login", "/v2/LOGIN",
+    "/v2/login/client", "/V2/login/admin", "/v2/login/employee",
+    "/v2/login/superadmin",
     "/v2/login?next=a%2Bb&tag=x&tag=y",
     "/V2/login/client?source=old",
+  ];
+  for (const path of paths) {
+    for (const method of ["GET", "HEAD"]) {
+      const result = await handleRequest(req(path, { method }), env, () => assert.fail("legacy login read reached Pages"));
+      assert.equal(result.status, 307, path);
+      assert.equal(result.headers.get("location"), host + "/", path);
+      assert.match(result.headers.get("cache-control"), /no-store/);
+      const destination = await handleRequest(new Request(result.headers.get("location"), { method }), env, () => assert.fail());
+      assert.equal(destination.status, 200);
+      assert.equal(destination.headers.get("location"), null);
+      if (method === "GET") assert.match(await destination.text(), /<h1>Coming soon<\/h1>/);
+    }
+  }
+});
+
+test("legacy UI reads redirect to the prefixed CRM without losing paths or queries", async () => {
+  const paths = [
     "/v2/contacts/fixture%2Bcode?contact_id=x%2By",
-    "/v2", "/superadmin/tenants/fixture/users",
+    "/v2", "/v2/loginfoo", "/superadmin/tenants/fixture/users",
     "/accept-invite?token=fixture%2Btoken", "/accept-invite/",
     "/dashboard", "/contacts/", "/accounts", "/opportunities",
     "/projects", "/campaigns", "/tasks",

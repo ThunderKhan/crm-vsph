@@ -117,6 +117,9 @@ export async function handleRequest(request, env, fetcher = fetch) {
     // preserve the original path and query, and never redirect API methods.
     if (isRead(request.method) && legacyUi(path)) {
       if (ambiguous(path)) return new Response(null, { status: 404 });
+      if (under(path.toLowerCase(), "/v2/login")) {
+        return noStore(Response.redirect(new URL("/", url), 307));
+      }
       url.pathname = "/crm" + path;
       return noStore(Response.redirect(url, 307));
     }
